@@ -33,14 +33,16 @@ sec_http_get <- function(url, dest, ua) {
 
 # User-Agent is checked before the cache so a missing contact fails loudly even
 # when a cached copy would have worked.
-sec_cached <- function(url, source, key, ext, refresh) {
+sec_cached <- function(url, source, key, ext, refresh,
+                       cache_dir = wc_params()$cache_dir) {
   ua <- sec_user_agent()
   cache_fetch(source, key, function(dest) sec_http_get(url, dest, ua),
-              ext = ext, refresh = refresh)
+              ext = ext, refresh = refresh, cache_dir = cache_dir)
 }
 
-sec_get_json <- function(url, source, key, refresh = FALSE) {
-  sec_cached(url, source, key, "json", refresh) |>
+sec_get_json <- function(url, source, key, refresh = FALSE,
+                         cache_dir = wc_params()$cache_dir) {
+  sec_cached(url, source, key, "json", refresh, cache_dir) |>
     jsonlite::read_json(simplifyVector = FALSE)
 }
 
@@ -53,8 +55,8 @@ sec_chr <- function(x) {
 sec_pad_cik <- function(cik) formatC(as.numeric(cik), width = sec_cik_width,
                                      flag = "0", format = "d")
 
-ticker_cik <- function(ticker) {
-  tickers <- sec_get_json(sec_tickers_url, "sec", "company_tickers")
+ticker_cik <- function(ticker, refresh = FALSE, cache_dir = wc_params()$cache_dir) {
+  tickers <- sec_get_json(sec_tickers_url, "sec", "company_tickers", refresh, cache_dir)
   hit <- purrr::detect(tickers, \(x) identical(toupper(x$ticker), toupper(ticker)))
   if (is.null(hit)) stop(sprintf("No SEC CIK found for ticker '%s'", ticker),
                          call. = FALSE)
@@ -74,20 +76,21 @@ filings_block <- function(b, cik) {
                                gsub("-", "", accession), "/", primary_doc))
 }
 
-list_filings <- function(cik) {
+list_filings <- function(cik, refresh = FALSE, cache_dir = wc_params()$cache_dir) {
   main <- sec_get_json(paste0(sec_submissions_url, "CIK", cik, ".json"),
-                       "sec", paste0("CIK", cik))
+                       "sec", paste0("CIK", cik), refresh, cache_dir)
   pages <- purrr::map(main$filings$files, function(f) {
     key <- sub("\\.json$", "", f$name)
-    filings_block(sec_get_json(paste0(sec_submissions_url, f$name), "sec", key),
+    filings_block(sec_get_json(paste0(sec_submissions_url, f$name), "sec", key, refresh, cache_dir),
                   cik)
   })
   dplyr::bind_rows(filings_block(main$filings$recent, cik), pages)
 }
 
-fetch_companyfacts <- function(cik) {
+fetch_companyfacts <- function(cik, refresh = FALSE,
+                              cache_dir = wc_params()$cache_dir) {
   facts <- sec_get_json(paste0(sec_facts_url, "CIK", cik, ".json"),
-                        "sec", paste0("CIK", cik, "-facts"))
+                        "sec", paste0("CIK", cik, "-facts"), refresh, cache_dir)
   gaap <- facts$facts$`us-gaap`
   rows <- purrr::map(sec_revenue_tags, function(tag) {
     purrr::map(gaap[[tag]]$units$USD, function(r) {
@@ -113,8 +116,9 @@ filing_text_key <- function(url) {
   gsub(sec_unsafe_key_chars, "-", paste(parts[n - 1], parts[n], sep = "-"))
 }
 
-fetch_filing_text <- function(url) {
-  sec_cached(url, "sec_text", filing_text_key(url), "html", FALSE) |>
+fetch_filing_text <- function(url, refresh = FALSE,
+                              cache_dir = wc_params()$cache_dir) {
+  sec_cached(url, "sec_text", filing_text_key(url), "html", refresh, cache_dir) |>
     rvest::read_html() |>
     rvest::html_text2()
 }

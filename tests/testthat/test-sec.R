@@ -26,11 +26,26 @@ test_that("missing User-Agent errors before any HTTP call", {
 })
 
 test_that("User-Agent is required even when a cached copy exists", {
-  withr::local_tempdir() -> d
-  withr::local_envvar(WC_SEC_USER_AGENT = "")
+  d <- withr::local_tempdir()
   dir.create(file.path(d, "t"))
-  file.create(file.path(d, "t", "k__2024-01-01.json"))
-  expect_error(sec_get_json("https://data.sec.gov/x", "t", "k"), "WC_SEC_USER_AGENT")
+  file.copy(fixture("submissions_sample.json"), file.path(d, "t", "k__2024-01-01.json"))
+  withr::local_envvar(WC_SEC_USER_AGENT = "")
+  calls <- new.env(); calls$n <- 0
+  local_mocked_bindings(sec_http_get = function(url, dest, ua) calls$n <- calls$n + 1)
+  expect_error(sec_get_json("https://data.sec.gov/x", "t", "k", cache_dir = d),
+               "WC_SEC_USER_AGENT")
+  expect_equal(calls$n, 0)
+})
+
+test_that("refresh and cache_dir reach the fetch", {
+  d <- withr::local_tempdir()
+  calls <- mock_sec()
+  list_filings("0001050797", cache_dir = d)
+  expect_equal(calls$n, 2)
+  list_filings("0001050797", cache_dir = d)
+  expect_equal(calls$n, 2)
+  list_filings("0001050797", refresh = TRUE, cache_dir = d)
+  expect_equal(calls$n, 4)
 })
 
 test_that("list_filings parses forms, dates, items and pages", {
