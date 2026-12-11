@@ -7,6 +7,8 @@ amended_form_suffix <- "/A"
 earnings_item <- "2.02"
 # Quarter-end candidates are modelled as 3-month periods ending on report_date.
 quarter_months <- 3L
+# A period of N months ending on d starts the day after d minus N months.
+period_start_offset_days <- 1L
 # Rate denominator: mentions per this many words, so rates are readable.
 words_per_rate <- 10000
 # The earnings press release is the exhibit 99.1 (or, failing that, any 99);
@@ -39,8 +41,9 @@ quarter_candidates <- function(filings) {
   filings |>
     dplyr::filter(form %in% c(filing_forms, paste0(filing_forms, amended_form_suffix)),
                   !is.na(report_date)) |>
-    dplyr::mutate(start = purrr::map_vec(report_date, \(d)
-                    seq(d, by = paste0("-", quarter_months, " months"), length.out = 2L)[2] + 1),
+    # %m-% clips to month end (May 31 -> Feb 29), unlike seq(), which overflows.
+    dplyr::mutate(start = lubridate::`%m-%`(report_date, lubridate::period(quarter_months, "months")) +
+                    period_start_offset_days,
                   end = report_date)
 }
 
@@ -139,6 +142,8 @@ test_filing_mentions <- function(params, years, ctx) {
   regex <- terms_regex(params$terms)
   per_ticker <- purrr::map(params$tickers, \(t) ticker_mentions(t, years, regex, ctx)) |>
     dplyr::bind_rows()
+  # All tickers unknown or without quarter filings leaves a 0x0 tibble.
+  if (nrow(per_ticker) == 0L) return(empty_link_result())
   per_ticker <- dplyr::filter(per_ticker, !is.na(rate))
   aggregate_ticker_years(per_ticker, "rate", "source_url",
                          c("ticker", "rate", "baseline", "n_matches", "n_boilerplate",

@@ -260,3 +260,22 @@ test_that("boilerplate is judged only within the evaluated years", {
   res <- test_filing_mentions(terms_params, 2015:2016, filings_ctx())
   expect_equal(res$value, c(5, 5))
 })
+
+test_that("no per-ticker data gives an empty result, not an error", {
+  w <- year_world(2016, 1, 1)
+  mock_filings(w$filings, w$texts, w$index)
+  unknown <- list(tickers = c("NOPE", "ALSO_NOPE"), terms = "warm weather", expect = "present")
+  res <- test_filing_mentions(unknown, 2016L, filings_ctx())
+  expect_equal(nrow(res), 0L)
+  expect_named(res, c("season_year", "value", "baseline", "deviation", "hit", "source_ref", "detail"))
+  none <- test_filing_mentions(terms_params, 2000:2001, filings_ctx())
+  expect_equal(nrow(none), 0L)
+  expect_named(none, names(res))
+})
+
+test_that("quarter start clips at month end instead of overflowing", {
+  f <- dplyr::bind_rows(filing_row("10-Q", "2016-07-05", "2016-05-31", "a"),
+                        filing_row("10-Q", "2016-03-05", "2016-02-29", "b"))
+  q <- quarter_candidates(f)
+  expect_equal(q$start, as.Date(c("2016-03-01", "2015-11-30")))
+})
