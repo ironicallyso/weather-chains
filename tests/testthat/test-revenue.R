@@ -136,7 +136,7 @@ test_that("clean_revenue_facts: tag priority, latest filing, derived Q4", {
   expect_equal(derived$end, as.Date("2024-01-31"))
   expect_equal(derived$val, 300)
   expect_equal(derived$method, "xbrl-derived")
-  expect_equal(derived$source_ref, "nine; annual")
+  expect_equal(derived$source_ref, "annual")
   expect_equal(nrow(winter_quarter(combine_revenue(cleaned, empty_periods()), 2024L)), 1L)
 })
 
@@ -186,8 +186,8 @@ test_that("XBRL growth pairs a quarter with its prior year from the same accn", 
 
 test_that("manual growth pairs within the same source_url, restated comparative ignored", {
   local_mocked_bindings(ticker_cik = function(...) stop("No SEC CIK found for ticker 'M'"))
-  # F05's 2005 value the original (120) and
-  # F06's restated 2005 (110): the 2005 growth must use F05's pair.
+  # F05 reports 2005 as originally filed (120); F06 restates it to 110. The
+  # 2005 growth must use F05, the only source that also reports 2004.
   manual <- c("M,2004-12-01,2005-02-28,120,text-extracted,http://f05",
               "M,2003-12-01,2004-02-29,100,text-extracted,http://f05",
               "M,2005-12-01,2006-02-28,130,text-extracted,http://f06",
@@ -213,4 +213,63 @@ test_that("cross-filing fallback when no filing reports both quarters", {
                              utils::modifyList(like_ctx(character()),
                                                list(episodes = tibble::tibble(season_year = 2005L, is_episode = TRUE))))
   expect_equal(res$detail[[1]]$prior_basis, "cross-filing")
+})
+
+# Derived Q4 (FY Feb 1 - Jan 31, Q4 = Nov 1 - Jan 31). Vintages:
+#   10-Ks:  A1 (filed 2024-03) FY2022=900,  FY2023=1000
+#           A2 (filed 2025-03) FY2023=1010 (restated), FY2024=1100
+#   9M:     Q0 (2022-12) FY2022=650; Q1 (2023-12) FY2023=700
+#           Q2 (2024-12) FY2023=705 (restated comparative) and FY2024=780
+# One row per 10-K x fiscal year, 9M taken from the earliest filing:
+#   A1: FY2023 1000-700=300, FY2022 900-650=250
+#   A2: FY2023 1010-700=310, FY2024 1100-780=320
+fy_row <- function(start, end, val, accn, filed, form = "10-K")
+  tibble::tibble(tag = "Revenues", start = as.Date(start), end = as.Date(end), val = val,
+                 form = form, filed = as.Date(filed), accn = accn)
+derived_facts <- function() {
+  dplyr::bind_rows(
+    fy_row("2022-02-01", "2023-01-31", 900, "A1", "2024-03-20"),
+    fy_row("2023-02-01", "2024-01-31", 1000, "A1", "2024-03-20"),
+    fy_row("2023-02-01", "2024-01-31", 1010, "A2", "2025-03-20"),
+    fy_row("2024-02-01", "2025-01-31", 1100, "A2", "2025-03-20"),
+    fy_row("2022-02-01", "2022-10-31", 650, "Q0", "2022-12-10", "10-Q"),
+    fy_row("2023-02-01", "2023-10-31", 700, "Q1", "2023-12-10", "10-Q"),
+    fy_row("2023-02-01", "2023-10-31", 705, "Q2", "2024-12-10", "10-Q"),
+    fy_row("2024-02-01", "2024-10-31", 780, "Q2", "2024-12-10", "10-Q"))
+}
+
+test_that("derived Q4 is one row per 10-K, using the earliest 9M filing", {
+  d <- clean_revenue_facts(derived_facts()) |> dplyr::filter(method == "xbrl-derived")
+  expect_equal(nrow(d), 4L)
+  v <- \(accn, end) d$val[d$source_ref == accn & d$end == as.Date(end)]
+  expect_equal(v("A1", "2024-01-31"), 300)
+  expect_equal(v("A1", "2023-01-31"), 250)
+  expect_equal(v("A2", "2024-01-31"), 310)
+  expect_equal(v("A2", "2025-01-31"), 320)
+  expect_equal(d$recency[d$source_ref == "A2"][1], as.Date("2025-03-20"))
+})
+
+test_that("derived-Q4 growth pairs within one 10-K and is labelled derived", {
+  local_mocked_bindings(ticker_cik = function(...) "CIKQ",
+                        fetch_companyfacts = function(...) derived_facts())
+  g <- ticker_growth("Q", 2024:2025, like_ctx(character()))
+  # 2024: A1 holds Q4 FY2023 (300) and FY2022 (250); A2 lacks FY2022.
+  # 2025: A2 holds Q4 FY2024 (320) and FY2023 (310).
+  expect_equal(g$growth, c(300 / 250 - 1, 320 / 310 - 1))
+  expect_equal(g$prior_basis, c("same-filing-derived", "same-filing-derived"))
+  expect_equal(g$source_url, c("A1", "A2"))
+  expect_equal(g$method, c("xbrl-derived", "xbrl-derived"))
+})
+
+test_that("XBRL class is preferred over a manual pair for a period both cover", {
+  # XBRL F reports 2005=120 only; manual M reports 2005=999 and 2004=100.
+  facts <- winter_row(2005, 120, accn = "F", filed = as.Date("2006-03-01"))
+  local_mocked_bindings(ticker_cik = function(...) "CIKX",
+                        fetch_companyfacts = function(...) facts)
+  manual <- c("X,2004-12-01,2005-02-28,999,text-extracted,http://m",
+              "X,2003-12-01,2004-02-29,100,text-extracted,http://m")
+  g <- ticker_growth("X", 2005, like_ctx(manual))
+  expect_equal(g$method, "xbrl")
+  expect_equal(g$growth, 120 / 100 - 1)  # not the manual pair's 9.99
+  expect_equal(g$prior_basis, "cross-filing")
 })

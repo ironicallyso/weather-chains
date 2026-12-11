@@ -40,14 +40,15 @@ derive_q4 <- function(periods) {
   days <- period_days(periods$start, periods$end)
   annual <- periods[days >= annual_min_days & days <= annual_max_days, ]
   ytd9 <- periods[days >= ytd9_min_days & days <= ytd9_max_days, ]
-  # Every accn pairing is kept: the prior-year Q4 derives from the same two
-  # filings as the current one, which is what makes the growth like-for-like.
-  dplyr::inner_join(annual, ytd9, by = "start", suffix = c("_fy", "_9m"),
-                    relationship = "many-to-many") |>
+  # One derived row per 10-K: its FY value minus the 9M value from that fiscal
+  # year's Q3 10-Q (the earliest filing to report the 9M period). Keyed on the
+  # 10-K, so a 10-K reporting both fiscal years gives a like-for-like pair.
+  ytd9 <- ytd9[order(ytd9$recency), ] |>
+    dplyr::slice_head(n = 1, by = start)
+  dplyr::inner_join(annual, ytd9, by = "start", suffix = c("_fy", "_9m")) |>
     dplyr::transmute(start = end_9m + 1, end = end_fy, val = val_fy - val_9m,
-                     method = "xbrl-derived",
-                     source_ref = paste(source_ref_9m, source_ref_fy, sep = "; "),
-                     recency = pmax(recency_fy, recency_9m))
+                     method = "xbrl-derived", source_ref = source_ref_fy,
+                     recency = recency_fy)
 }
 
 # One row per (period, filing): companyfacts repeats a period under every
@@ -128,7 +129,7 @@ pick_growth_pair <- function(quarters, season_year) {
   paired <- same_class[same_class$source_ref %in% prior$source_ref, ]
   if (nrow(paired) > 0L) {
     list(cur = paired[1, ], prior = prior[prior$source_ref == paired$source_ref[1], ][1, ],
-         basis = "same-filing")
+         basis = if (paired$method[1] == "xbrl-derived") "same-filing-derived" else "same-filing")
   } else {
     list(cur = cur[1, ], prior = prior[1, ], basis = "cross-filing")
   }
