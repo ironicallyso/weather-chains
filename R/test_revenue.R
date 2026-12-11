@@ -147,9 +147,7 @@ source_label <- function(row) {
 }
 
 ticker_growth <- function(ticker, years, ctx) {
-  cik <- tryCatch(ticker_cik(ticker, refresh = ctx$refresh, cache_dir = ctx$cache_dir),
-                  # Only "unknown ticker" is tolerated; a missing User-Agent etc. must surface.
-                  error = function(e) if (grepl("No SEC CIK found", conditionMessage(e), fixed = TRUE)) NULL else stop(e))
+  cik <- cik_or_null(ticker, ctx)
   # path resolved at call time: top-level system.file breaks at install time.
   manual_path <- ctx$manual_revenue_path %||%
     system.file("extdata/manual_revenue.csv", package = "weatherchains")
@@ -168,46 +166,13 @@ ticker_growth <- function(ticker, years, ctx) {
   }) |> dplyr::bind_rows()
 }
 
-# Mean growth of the ticker's non-episode years, leaving out the evaluated year
-# so a year never sets its own normal. NA episode flags are not usable.
-leave_one_out_baseline <- function(growth, years, normal_years) {
-  vapply(years, function(y) {
-    g <- growth[names(growth) %in% setdiff(normal_years, y)]
-    if (all(is.na(g))) NA_real_ else mean(g, na.rm = TRUE)
-  }, numeric(1))
-}
-
 test_revenue_change <- function(params, years, ctx) {
-  normal_years <- ctx$episodes$season_year[!is.na(ctx$episodes$is_episode) &
-                                             !ctx$episodes$is_episode]
-  normal_years <- intersect(normal_years, years)
-
   per_ticker <- purrr::map(params$tickers, \(t) ticker_growth(t, years, ctx)) |>
     dplyr::bind_rows()
-  if (nrow(per_ticker) == 0L) {
-    return(tibble::tibble(season_year = integer(), value = numeric(), baseline = numeric(),
-                          deviation = numeric(), hit = logical(), source_ref = character(),
-                          detail = list()))
-  }
-
-  per_ticker |>
+  aggregate_ticker_years(per_ticker, "growth", "source_url",
+                         c("ticker", "growth", "baseline", "method", "source_url", "prior_basis"),
+                         normal_season_years(ctx, years)) |>
     dplyr::mutate(
-      baseline = purrr::map_dbl(seq_len(dplyr::n()), function(i) {
-        g <- per_ticker[per_ticker$ticker == ticker[i], ]
-        leave_one_out_baseline(rlang::set_names(g$growth, g$season_year),
-                               season_year[i], normal_years)
-      }),
-      deviation = growth - baseline) |>
-    dplyr::summarise(
-      detail = list(tibble::tibble(ticker, growth, baseline, method, source_url, prior_basis)),
-      source_ref = paste(source_url, collapse = "; "),
-      value = mean(growth),
-      mean_baseline = if (all(is.na(baseline))) NA_real_ else mean(baseline, na.rm = TRUE),
-      deviation = if (all(is.na(deviation))) NA_real_ else mean(deviation, na.rm = TRUE),
-      .by = season_year) |>
-    dplyr::arrange(season_year) |>
-    dplyr::mutate(
-      hit = if (identical(params$expect, "negative")) deviation < 0 else deviation > 0) |>
-    dplyr::select(season_year, value, baseline = mean_baseline, deviation, hit,
-                  source_ref, detail)
+      hit = if (identical(params$expect, "negative")) deviation < 0 else deviation > 0,
+      .after = deviation)
 }

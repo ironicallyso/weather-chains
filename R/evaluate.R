@@ -12,7 +12,8 @@ lockfile_path <- "renv.lock"
 # list keeps names() well-defined for read_chain() until then.
 wc_test_registry <- function() {
   list(weather_anomaly = test_weather_anomaly,
-       revenue_change = test_revenue_change)
+       revenue_change = test_revenue_change,
+       filing_mentions = test_filing_mentions)
 }
 
 wc_trigger_registry <- function() {
