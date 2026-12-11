@@ -52,7 +52,11 @@ welch_effect <- function(dev_upstream, dev_other) {
   n2 <- length(y)
   # Welch needs a variance in each group; with fewer than 2 values, report NA
   # rather than a misleading estimate.
-  if (n1 < 2L || n2 < 2L) {
+  # t.test stops when both groups are constant (zero standard error). That is a
+  # real outcome for small deviation groups, so it is reported as NA, not an error,
+  # or one such link would abort the whole run. One constant group is still fine.
+  both_constant <- all(x == x[1]) && all(y == y[1])
+  if (n1 < 2L || n2 < 2L || both_constant) {
     return(tibble::tibble(estimate = NA_real_, lo95 = NA_real_, hi95 = NA_real_,
                           n1 = n1, n2 = n2))
   }

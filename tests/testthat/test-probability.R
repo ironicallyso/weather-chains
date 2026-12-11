@@ -19,3 +19,8 @@ test_that("chain probability is a reproducible product of link posteriors", {
   expect_equal(a, b)
   expect_equal(a$mean, (5/7) * (4/6), tolerance = 0.01)
 })
+test_that("welch_effect is NA, not an error, when both groups are constant", {
+  r <- welch_effect(c(1, 1), c(-1, -1))
+  expect_true(is.na(r$estimate))
+  expect_equal(c(r$n1, r$n2), c(2L, 2L))
+})
