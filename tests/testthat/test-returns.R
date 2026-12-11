@@ -113,6 +113,28 @@ test_that("a year with no earnings 8-K is absent, and no event at all is empty",
   expect_equal(nrow(none), 0L)
 })
 
+test_that("a year with a forecast but no earnings yet emits a forecast-only row", {
+  # 2018 has a late advisory (inside price data) but no earnings 8-K.
+  advisory_2018 <- "2017-09-06"
+  mock_returns(ticker_series(extra = tibble::tibble(date = as.Date(advisory_2018),
+                                                    size = forecast_drop)))
+  ctx <- returns_ctx(paste0("2018,", advisory_2018, ",el_nino_strong,https://cpc.test/adv"))
+  res <- test_abnormal_return(returns_params, 2017:2018, ctx)
+  expect_equal(res$season_year, 2017:2018)
+  expect_true(is.na(res$value[2]))
+  expect_true(is.na(res$deviation[2]))
+  expect_true(is.na(res$hit[2]))
+  expect_equal(res$baseline[2], 0)
+  d <- res$detail[[2]]
+  expect_near(d$ar_forecast, log(1 - forecast_drop))
+  expect_true(is.na(d$ar_earnings))
+  expect_true(is.na(d$earnings_date))
+  expect_match(res$source_ref[2], "https://cpc.test/adv", fixed = TRUE)
+  # A year with neither event stays absent.
+  none <- test_abnormal_return(returns_params, 2018L, returns_ctx(character()))
+  expect_equal(nrow(none), 0L)
+})
+
 test_that("too little price history before the event gives NA AR, not a miss", {
   late <- ticker_series()[ticker_series()$date >= as.Date("2015-03-01"), ]
   mock_returns(late)

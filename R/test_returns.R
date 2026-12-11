@@ -53,7 +53,14 @@ ar_significant <- function(ar, sd, window_days) {
 
 window_length <- function(window) window[2] - window[1] + 1L
 
-ticker_returns <- function(ticker, years, params, forecast_dates, benchmarks, ctx) {
+# The advisory's URL when the events file gives one, else its date.
+advisory_ref <- function(sources, year, date) {
+  src <- sources[[as.character(year)]]
+  if (is.null(src) || is.na(src) || !nzchar(src)) as.character(date) else src
+}
+
+ticker_returns <- function(ticker, years, params, forecast_dates, forecast_sources,
+                           benchmarks, ctx) {
   cik <- cik_or_null(ticker, ctx)
   if (is.null(cik)) return(NULL)
   filings <- list_filings(cik, refresh = ctx$refresh, cache_dir = ctx$cache_dir)
@@ -64,19 +71,29 @@ ticker_returns <- function(ticker, years, params, forecast_dates, benchmarks, ct
 
   purrr::map(years, function(y) {
     k <- winter_earnings_8k(filings, candidates, y)$k
-    # No earnings event: the year is absent for this ticker, not a miss.
-    if (nrow(k) == 0L) return(NULL)
+    fc_date <- unname(forecast_dates[as.character(y)])
+    fc <- window_ar_with_benchmark(prices, benchmarks, fc_date,
+                                   windows[[forecast_window_name]], n_est)
+    if (nrow(k) == 0L) {
+      # The in-progress episode may have a forecast but no earnings yet: show
+      # what has data. With neither, the year is absent for this ticker.
+      if (is.na(fc$ar)) return(NULL)
+      return(tibble::tibble(
+        ticker = ticker, season_year = as.integer(y),
+        ar_forecast = fc$ar, ar_earnings = NA_real_, significant = NA,
+        earnings_date = as.Date(NA), forecast_date = fc_date,
+        benchmark_earnings = NA_character_, benchmark_forecast = fc$benchmark,
+        var_earnings = NA_real_,
+        source_ref = sprintf("%s advisory %s", ticker, advisory_ref(forecast_sources, y, fc_date))))
+    }
     earn_date <- k$filing_date[1]
-    fc_date <- forecast_dates[as.character(y)]
     earn <- window_ar_with_benchmark(prices, benchmarks, earn_date,
                                      windows[[earnings_window_name]], n_est)
-    fc <- window_ar_with_benchmark(prices, benchmarks, unname(fc_date),
-                                   windows[[forecast_window_name]], n_est)
     tibble::tibble(
       ticker = ticker, season_year = as.integer(y),
       ar_forecast = fc$ar, ar_earnings = earn$ar,
       significant = ar_significant(earn$ar, earn$sd, window_length(windows[[earnings_window_name]])),
-      earnings_date = earn_date, forecast_date = unname(fc_date),
+      earnings_date = earn_date, forecast_date = fc_date,
       benchmark_earnings = earn$benchmark, benchmark_forecast = fc$benchmark,
       # Variance of the L-day window AR under iid daily AR, for the mean's sd.
       var_earnings = earn$sd^2 * window_length(windows[[earnings_window_name]]),
@@ -116,11 +133,13 @@ test_abnormal_return <- function(params, years, ctx) {
   forecast_dates <- rlang::set_names(events$first_advisory_date, events$season_year)
   # A year absent from the events file has no forecast date: NA, not an error.
   forecast_dates <- forecast_dates[!duplicated(names(forecast_dates))]
+  forecast_sources <- as.list(rlang::set_names(events$source_url, events$season_year))
+  forecast_sources <- forecast_sources[!duplicated(names(forecast_sources))]
   forecast_dates <- rlang::set_names(
     forecast_dates[as.character(years)], as.character(years))
 
   per_ticker <- purrr::map(params$tickers,
-                           \(t) ticker_returns(t, years, params, forecast_dates, benchmarks, ctx)) |>
+                           \(t) ticker_returns(t, years, params, forecast_dates, forecast_sources, benchmarks, ctx)) |>
     dplyr::bind_rows()
   if (nrow(per_ticker) == 0L) return(empty_link_result())
 
