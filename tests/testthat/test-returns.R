@@ -18,10 +18,10 @@ weekdays_between <- function(from, to) {
 }
 
 # Ticker prices: noise every day, plus a drop on each listed date.
-ticker_series <- function(drops = c(earnings_dates), size = drop_size,
+ticker_series <- function(drops = c(earnings_dates), size = drop_size, seed = 42,
                           extra = tibble::tibble(date = as.Date(character()), size = numeric())) {
   dates <- weekdays_between(price_start, price_end)
-  withr::with_seed(42, ret <- stats::rnorm(length(dates), 0, noise_sd))
+  withr::with_seed(seed, ret <- stats::rnorm(length(dates), 0, noise_sd))
   ret[dates %in% as.Date(drops)] <- ret[dates %in% as.Date(drops)] + log(1 - size)
   ret[dates %in% extra$date] <- ret[dates %in% extra$date] + log(1 - extra$size)
   tibble::tibble(date = dates, adjusted = 100 * exp(cumsum(ret)))
@@ -44,15 +44,16 @@ returns_filings <- function() {
   }) |> dplyr::bind_rows()
 }
 
-mock_returns <- function(ticker = ticker_series(), bench = list(XRT = flat_series(), SPY = flat_series()),
+# `others` adds more tickers (name -> series); each gets a CIK.
+mock_returns <- function(ticker = ticker_series(), others = list(), bench = list(XRT = flat_series(), SPY = flat_series()),
                          env = parent.frame()) {
   testthat::local_mocked_bindings(
     ticker_cik = function(t, ...) {
-      if (t == "T") "0000000123"
+      if (t %in% c("T", names(others))) "0000000123"
       else stop(sprintf("No SEC CIK found for ticker '%s'", t), call. = FALSE)
     },
     list_filings = function(cik, ...) returns_filings(),
-    fetch_prices = function(t, ...) if (t == "T") ticker else bench[[t]],
+    fetch_prices = function(t, ...) if (t == "T") ticker else others[[t]] %||% bench[[t]],
     .env = env)
 }
 
@@ -185,4 +186,68 @@ test_that("read_enso_events turns a blank advisory date into NA and parses dates
   ev <- read_enso_events(path)
   expect_s3_class(ev$first_advisory_date, "Date")
   expect_equal(ev$first_advisory_date, as.Date(c(NA, "2015-03-05")))
+})
+
+# Independent of the package code: sd of daily log returns over the n_est days
+# ending the day before the window start (benchmark is flat in these tests).
+hand_sd <- function(series, event, a = -1, n_est = wc_params()$ar_estimation_days) {
+  i0 <- which(series$date >= as.Date(event))[1]
+  stats::sd(diff(log(series$adjusted)[(i0 + a - 1 - n_est):(i0 + a - 1)]))
+}
+hand_window_ar <- function(series, event, a = -1, b = 3) {
+  i0 <- which(series$date >= as.Date(event))[1]
+  log(series$adjusted[i0 + b]) - log(series$adjusted[i0 + a - 1])
+}
+window_len_earnings <- 5
+
+test_that("a correct-sign but insignificant AR is not significant and not a hit", {
+  # A 0.2% drop is well inside 1.96 sd of a 5-day window of 0.2% daily noise.
+  small <- ticker_series(size = 0.002)
+  mock_returns(small)
+  res <- test_abnormal_return(returns_params, 2016L, returns_ctx(character()))
+  expect_lt(res$value, 0)
+  expect_false(res$detail[[1]]$significant)
+  expect_false(res$hit)
+  thr <- wc_params()$ar_z * hand_sd(small, earnings_dates[2]) * sqrt(window_len_earnings)
+  expect_lt(abs(res$value), thr)
+})
+
+test_that("the mean skips a ticker with NA earnings AR; threshold uses k = 1", {
+  u_short <- ticker_series(seed = 7)
+  u_short <- u_short[u_short$date >= as.Date("2015-12-01"), ]
+  mock_returns(others = list(U = u_short))
+  p <- modifyList(returns_params, list(tickers = c("T", "U")))
+  res <- test_abnormal_return(p, 2016L, returns_ctx(character()))
+  d <- res$detail[[1]]
+  expect_true(is.na(d$ar_earnings[d$ticker == "U"]))
+  t_ar <- hand_window_ar(ticker_series(), earnings_dates[2])
+  expect_equal(res$value, t_ar)
+  # k = 1: threshold is z * sd_T * sqrt(L), nothing divided or inflated by U.
+  thr <- wc_params()$ar_z * hand_sd(ticker_series(), earnings_dates[2]) * sqrt(window_len_earnings)
+  expect_equal(res$hit, abs(t_ar) > thr)
+  expect_true(res$hit)
+})
+
+test_that("two tickers with data: mean AR against sqrt(mean(var)/k) threshold", {
+  t <- ticker_series()
+  u <- ticker_series(seed = 7, size = 0.05)
+  mock_returns(t, others = list(U = u))
+  p <- modifyList(returns_params, list(tickers = c("T", "U")))
+  res <- test_abnormal_return(p, 2016L, returns_ctx(character()))
+  ar <- c(hand_window_ar(t, earnings_dates[2]), hand_window_ar(u, earnings_dates[2]))
+  var_i <- c(hand_sd(t, earnings_dates[2]), hand_sd(u, earnings_dates[2]))^2 * window_len_earnings
+  expect_equal(res$value, mean(ar))
+  thr <- wc_params()$ar_z * sqrt(mean(var_i) / 2)
+  expect_equal(res$hit, abs(mean(ar)) > thr)
+  expect_true(res$hit)
+})
+
+test_that("offsetting significant moves average to a non-hit", {
+  # T falls 10%, U rises 10%: each is significant alone, the mean is not.
+  mock_returns(ticker_series(), others = list(U = ticker_series(seed = 7, size = -drop_size)))
+  p <- modifyList(returns_params, list(tickers = c("T", "U")))
+  res <- test_abnormal_return(p, 2016L, returns_ctx(character()))
+  expect_true(all(res$detail[[1]]$significant))
+  expect_lt(abs(res$value), ar_tol)
+  expect_false(res$hit)
 })

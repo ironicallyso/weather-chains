@@ -15,6 +15,7 @@ Imports:
     lubridate,
     yaml,
     httr2,
+    rlang,
     jsonlite,
     rvest,
     xml2,
