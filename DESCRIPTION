@@ -1,0 +1,25 @@
+Package: weatherchains
+Title: Tests Weather-to-Outcome Causal Chains
+Version: 0.0.1
+Description: Tests whether weather events precede measurable outcomes, link by
+    link, using public data (NOAA ONI and nClimDiv, SEC EDGAR filings, daily
+    prices) and Beta-binomial credible intervals.
+Encoding: UTF-8
+Imports:
+    dplyr,
+    tidyr,
+    purrr,
+    readr,
+    stringr,
+    tibble,
+    lubridate,
+    yaml,
+    httr2,
+    jsonlite,
+    rvest,
+    xml2,
+    quantmod
+Suggests:
+    testthat (>= 3.0.0),
+    withr
+Config/testthat/edition: 3
