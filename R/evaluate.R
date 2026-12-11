@@ -11,7 +11,7 @@ lockfile_path <- "renv.lock"
 # Later tasks register an entry by editing the list literal; the empty named
 # list keeps names() well-defined for read_chain() until then.
 wc_test_registry <- function() {
-  setNames(list(), character())
+  list(weather_anomaly = test_weather_anomaly)
 }
 
 wc_trigger_registry <- function() {

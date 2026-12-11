@@ -1,0 +1,54 @@
+region,state_code,state_name
+northeast,006,Connecticut
+northeast,007,Delaware
+northeast,017,Maine
+northeast,018,Maryland
+northeast,019,Massachusetts
+northeast,027,New Hampshire
+northeast,028,New Jersey
+northeast,030,New York
+northeast,036,Pennsylvania
+northeast,037,Rhode Island
+northeast,043,Vermont
+midwest,011,Illinois
+midwest,012,Indiana
+midwest,013,Iowa
+midwest,014,Kansas
+midwest,020,Michigan
+midwest,021,Minnesota
+midwest,023,Missouri
+midwest,025,Nebraska
+midwest,032,North Dakota
+midwest,033,Ohio
+midwest,039,South Dakota
+midwest,047,Wisconsin
+upper_midwest,013,Iowa
+upper_midwest,020,Michigan
+upper_midwest,021,Minnesota
+upper_midwest,032,North Dakota
+upper_midwest,039,South Dakota
+upper_midwest,047,Wisconsin
+southeast,001,Alabama
+southeast,008,Florida
+southeast,009,Georgia
+southeast,031,North Carolina
+southeast,038,South Carolina
+southeast,044,Virginia
+south_central,003,Arkansas
+south_central,014,Kansas
+south_central,016,Louisiana
+south_central,022,Mississippi
+south_central,034,Oklahoma
+south_central,040,Tennessee
+south_central,041,Texas
+west,002,Arizona
+west,004,California
+west,005,Colorado
+west,010,Idaho
+west,024,Montana
+west,026,Nevada
+west,029,New Mexico
+west,035,Oregon
+west,042,Utah
+west,045,Washington
+west,048,Wyoming
