@@ -1,0 +1,19 @@
+id: elnino-gas-utilities
+title: Strong El Niño → warm winter → weaker gas-utility revenue
+trigger:
+  type: enso_episode
+  params: { min_oni: 1.5, season: DJF }
+years: { from: 1951 }
+links:
+  - id: warm_winter
+    claim: Northern-US winter is warmer than normal
+    test: weather_anomaly
+    params: { regions: [northeast, midwest], months: [12, 1, 2], metric: tavg, expect: positive }
+  - id: revenue_change
+    claim: Gas utilities show weaker winter-quarter revenue (less heating demand)
+    test: revenue_change
+    params: { tickers: [ATO, NJR, SWX], expect: negative }
+  - id: mgmt_cites_weather
+    claim: Management cites weather in the winter-quarter filing
+    test: filing_mentions
+    params: { tickers: [ATO, NJR, SWX], terms: ["warmer than normal", "weather", "heating degree days"], expect: present }

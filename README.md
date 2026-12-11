@@ -24,10 +24,67 @@ prices from Yahoo or Stooq.
 
 ## Usage
 
+### Run a chain
+
+From the project root, so R reads `.Renviron`:
+
 ```r
 pkgload::load_all()
-run_chain(...)
+run_chain("chains/elnino-winter-apparel.yaml")
 ```
 
-Outputs are written to a new folder under `outputs/` on each run. Existing
-output folders are never overwritten.
+or from a shell:
+
+```sh
+Rscript -e 'pkgload::load_all(); run_chain("chains/elnino-winter-apparel.yaml")'
+```
+
+`run_chain()` returns the output folder path. The first run fetches many
+filing texts under the SEC's rate limit, so expect several minutes; later runs
+read from the cache in `data/raw/`.
+
+### Where outputs land
+
+Each run writes a new folder, `outputs/<chain-id>/<YYYYmmdd-HHMMSS>/`, holding
+`results.rds`, a copy of the chain YAML as run, and `report.html`. A repeat
+run in the same second gets a `-N` suffix. Existing folders are never
+overwritten, so you can compare runs after changing an assumption.
+
+### Picking up new data
+
+Caches keep the newest copy at any age and are not refreshed on their own.
+Use `run_chain(path, refresh = TRUE)` to re-download everything (for example
+after a new ONI month or a new filing is published). If a source is down or
+rate-limited, the cached copy is used with a warning.
+
+### Write a new chain
+
+A chain is one YAML file in `chains/`; no R code is needed. Copy
+`chains/elnino-gas-utilities.yaml` and edit it:
+
+```yaml
+id: my-chain                  # also the outputs/ folder name
+title: Readable title
+trigger:
+  type: enso_episode
+  params: { min_oni: 1.5, season: DJF }
+years: { from: 1951 }         # optional
+links:                        # linear: each link is conditional on the one above
+  - id: warm_winter
+    claim: What this link says
+    test: weather_anomaly
+    params: { regions: [northeast], months: [12, 1, 2], metric: tavg, expect: positive }
+```
+
+Test types and their params:
+
+| `test` | params |
+|---|---|
+| `weather_anomaly` | `regions` (from `inst/extdata/regions.csv`: northeast, midwest, upper_midwest, southeast, south_central, west), `months`, `metric: tavg`, `expect`, optional `threshold` |
+| `revenue_change` | `tickers`, `expect` (positive or negative) |
+| `filing_mentions` | `tickers`, `terms` (regex fragments, case-insensitive), `expect: present` |
+| `abnormal_return` | `tickers`, `benchmark`, `benchmark_fallback`, `windows: {forecast: [a, b], earnings: [a, b]}`, `expect` |
+
+The current season is provisional until the DJF ONI is published; its links
+show as pending, never as misses. Years a ticker has no data for are
+not evaluable and do not count toward n.
