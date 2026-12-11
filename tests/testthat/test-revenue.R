@@ -113,9 +113,16 @@ test_that("clean_revenue_facts: tag priority, latest filing, derived Q4", {
     q("RevenueFromContractWithCustomerExcludingAssessedTax", 5, "2024-05-01", "old"),
     q("RevenueFromContractWithCustomerExcludingAssessedTax", 7, "2025-05-01", "new"))
   out <- clean_revenue_facts(facts)
-  expect_equal(nrow(out), 1L)
-  expect_equal(out$val, 7)
-  expect_equal(out$source_ref, "new")
+  # Same period, three filings: tag priority collapses only within a filing, so
+  # the restated and original values both stay available for pairing.
+  expect_equal(nrow(out), 3L)
+  expect_equal(out$val[out$source_ref == "new"], 7)
+  expect_equal(out$val[out$source_ref == "old"], 5)
+  expect_equal(out$val[out$source_ref == "x"], 1)
+  same <- clean_revenue_facts(dplyr::bind_rows(
+    q("Revenues", 1, "2024-05-01", "same"),
+    q("RevenueFromContractWithCustomerExcludingAssessedTax", 5, "2024-05-01", "same")))
+  expect_equal(same$val, 5)
 
   # BURL-like year: FY Feb 1 2023 - Jan 31 2024; no Q4 reported, only 9M + FY.
   fy <- function(end, val, accn)
@@ -147,4 +154,63 @@ test_that("a manual Q4 row survives an XBRL annual period with the same end", {
   out <- combine_revenue(xbrl, manual)
   expect_equal(nrow(out), 1L)
   expect_equal(out$method, "text-extracted")
+})
+
+# Like-for-like pairing. Filing F05 reports 2005=120 and 2004=100. Later filing
+# F06 restates 2005 to 110 and reports 2006=130 (no 2004). Hand-computed:
+#   2005: pair in F05      -> 120/100 - 1 = .20  (latest-value would give .10)
+#   2006: pair in F06      -> 130/110 - 1 = .1818182
+#   2004 cur only in F05 and no prior -> absent
+like_ctx <- function(manual_lines, env = parent.frame()) {
+  manual <- withr::local_tempfile(fileext = ".csv", .local_envir = env)
+  writeLines(c("ticker,period_start,period_end,revenue_usd,method,source_url", manual_lines), manual)
+  list(cache_dir = withr::local_tempdir(.local_envir = env), refresh = FALSE,
+       current_season_year = 2008L, manual_revenue_path = manual,
+       episodes = tibble::tibble(season_year = 2004:2007, is_episode = FALSE))
+}
+
+test_that("XBRL growth pairs a quarter with its prior year from the same accn", {
+  facts <- dplyr::bind_rows(
+    winter_row(2005, 120, accn = "F05", filed = as.Date("2006-03-01")),
+    winter_row(2004, 100, accn = "F05", filed = as.Date("2006-03-01")),
+    winter_row(2006, 130, accn = "F06", filed = as.Date("2007-03-01")),
+    winter_row(2005, 110, accn = "F06", filed = as.Date("2007-03-01")))
+  local_mocked_bindings(ticker_cik = function(...) "CIKC",
+                        fetch_companyfacts = function(...) facts)
+  g <- ticker_growth("C", 2004:2006, like_ctx(character()))
+  expect_equal(g$season_year, 2005:2006)
+  expect_equal(g$growth, c(120 / 100 - 1, 130 / 110 - 1))
+  expect_equal(g$prior_basis, c("same-filing", "same-filing"))
+  expect_equal(g$source_url, c("F05", "F06"))
+})
+
+test_that("manual growth pairs within the same source_url, restated comparative ignored", {
+  local_mocked_bindings(ticker_cik = function(...) stop("No SEC CIK found for ticker 'M'"))
+  # F05's 2005 value the original (120) and
+  # F06's restated 2005 (110): the 2005 growth must use F05's pair.
+  manual <- c("M,2004-12-01,2005-02-28,120,text-extracted,http://f05",
+              "M,2003-12-01,2004-02-29,100,text-extracted,http://f05",
+              "M,2005-12-01,2006-02-28,130,text-extracted,http://f06",
+              "M,2004-12-01,2005-02-28,110,text-extracted,http://f06")
+  g <- ticker_growth("M", 2005:2006, like_ctx(manual))
+  expect_equal(g$growth, c(120 / 100 - 1, 130 / 110 - 1))
+  expect_equal(g$method, c("text-extracted", "text-extracted"))
+  expect_equal(g$prior_basis, c("same-filing", "same-filing"))
+})
+
+test_that("cross-filing fallback when no filing reports both quarters", {
+  facts <- dplyr::bind_rows(
+    winter_row(2005, 120, accn = "FX", filed = as.Date("2006-03-01")),
+    winter_row(2004, 100, accn = "FY", filed = as.Date("2005-03-01")))
+  local_mocked_bindings(ticker_cik = function(...) "CIKD",
+                        fetch_companyfacts = function(...) facts)
+  g <- ticker_growth("D", 2005, like_ctx(character()))
+  expect_equal(g$growth, 0.2)
+  expect_equal(g$prior_basis, "cross-filing")
+  expect_equal(g$source_url, "FX; FY")
+  # The summary row exposes the basis in detail.
+  res <- test_revenue_change(list(tickers = "D", expect = "negative"), 2005,
+                             utils::modifyList(like_ctx(character()),
+                                               list(episodes = tibble::tibble(season_year = 2005L, is_episode = TRUE))))
+  expect_equal(res$detail[[1]]$prior_basis, "cross-filing")
 })

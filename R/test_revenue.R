@@ -40,21 +40,29 @@ derive_q4 <- function(periods) {
   days <- period_days(periods$start, periods$end)
   annual <- periods[days >= annual_min_days & days <= annual_max_days, ]
   ytd9 <- periods[days >= ytd9_min_days & days <= ytd9_max_days, ]
-  dplyr::inner_join(annual, ytd9, by = "start", suffix = c("_fy", "_9m")) |>
+  # Every accn pairing is kept: the prior-year Q4 derives from the same two
+  # filings as the current one, which is what makes the growth like-for-like.
+  dplyr::inner_join(annual, ytd9, by = "start", suffix = c("_fy", "_9m"),
+                    relationship = "many-to-many") |>
     dplyr::transmute(start = end_9m + 1, end = end_fy, val = val_fy - val_9m,
                      method = "xbrl-derived",
-                     source_ref = paste(source_ref_9m, source_ref_fy, sep = "; "))
+                     source_ref = paste(source_ref_9m, source_ref_fy, sep = "; "),
+                     recency = pmax(recency_fy, recency_9m))
 }
 
-# One row per period: highest-priority tag, then latest filing.
+# One row per (period, filing): companyfacts repeats a period under every
+# filing that reports it, and restated values must stay available so growth
+# can pair a quarter with its prior year from the same filing. Within a
+# filing, the highest-priority tag wins.
 clean_revenue_facts <- function(facts) {
   periods <- facts |>
     dplyr::filter(!is.na(start), !is.na(end)) |>
     dplyr::mutate(tag_rank = match(tag, revenue_tag_priority)) |>
     dplyr::filter(!is.na(tag_rank)) |>
     dplyr::arrange(tag_rank, dplyr::desc(filed)) |>
-    dplyr::slice_head(n = 1, by = c(start, end)) |>
-    dplyr::transmute(start, end, val, method = "xbrl", source_ref = accn)
+    dplyr::slice_head(n = 1, by = c(start, end, accn)) |>
+    dplyr::transmute(start, end, val, method = "xbrl", source_ref = accn,
+                     recency = filed)
   # Only a reported quarter blocks derivation; the annual row shares the end.
   reported <- dplyr::filter(periods, period_days(start, end) >= quarter_min_days,
                             period_days(start, end) <= quarter_max_days)
@@ -64,29 +72,28 @@ clean_revenue_facts <- function(facts) {
 
 empty_periods <- function() {
   tibble::tibble(start = as.Date(character()), end = as.Date(character()),
-                 val = numeric(), method = character(), source_ref = character())
+                 val = numeric(), method = character(), source_ref = character(),
+                 recency = as.Date(character()))
 }
 
+# Manual rows carry no filing date; a source that reports later periods is
+# the later filing, so its latest period end stands in for recency.
 read_manual_revenue <- function(path, ticker) {
   readr::read_csv(path, col_types = readr::cols(.default = "c")) |>
     dplyr::filter(.data$ticker == .env$ticker) |>
     dplyr::transmute(start = as.Date(period_start), end = as.Date(period_end),
                      val = as.numeric(revenue_usd), method = method,
-                     source_ref = source_url)
+                     source_ref = source_url) |>
+    # max() warns on a ticker with no manual rows, hence the guard.
+    dplyr::mutate(recency = if (dplyr::n() > 0L) max(end) else as.Date(NA), .by = source_ref)
 }
 
-# XBRL wins wherever it covers a period the manual rows also cover.
+# Duplicate periods across sources are expected (restated comparatives); the
+# like-for-like pairing in pick_growth_pair decides which to use.
 combine_revenue <- function(xbrl, manual) {
-  is_quarter <- \(d) {
-    days <- period_days(d$start, d$end)
-    days >= quarter_min_days & days <= quarter_max_days
-  }
-  # Only quarter-length XBRL rows can displace a manual quarter: an annual or
-  # 9M period ending the same day is filtered out later and must not win.
-  xbrl_quarters <- xbrl[is_quarter(xbrl), ]
-  dup <- purrr::map_lgl(manual$end, \(e) any(abs(as.numeric(xbrl_quarters$end - e)) <= period_match_days))
-  dplyr::bind_rows(xbrl, manual[!dup, ]) |>
-    dplyr::filter(is_quarter(dplyr::pick(start, end)))
+  dplyr::bind_rows(xbrl, manual) |>
+    dplyr::filter(period_days(start, end) >= quarter_min_days,
+                  period_days(start, end) <= quarter_max_days)
 }
 
 # Prior-year quarter: ending 350-380 days earlier; the closest to a full year.
@@ -95,6 +102,36 @@ prior_quarter <- function(quarters, current_end) {
   cand <- quarters[lag >= prior_lag_min_days & lag <= prior_lag_max_days, ]
   target <- (prior_lag_min_days + prior_lag_max_days) / 2
   cand[order(abs(as.numeric(current_end - cand$end) - target)), ][seq_len(min(1L, nrow(cand))), ]
+}
+
+# All rows for one period (ends within a few days are the same period), best
+# source first: XBRL beats manual, then the most recent filing.
+period_sources <- function(quarters, end) {
+  rows <- quarters[abs(as.numeric(quarters$end - end)) <= period_match_days, ]
+  rows[order(rows$method == "text-extracted", -as.numeric(rows$recency)), ]
+}
+
+# Growth must compare like with like: a later filing may restate its
+# comparatives, so mixing filings can flip the sign. Use a filing that reports
+# both quarters (within the best source class, newest first); only when none
+# does, fall back to the best value of each period from different filings.
+pick_growth_pair <- function(quarters, season_year) {
+  periods <- dplyr::distinct(quarters, start, end)
+  cur_p <- winter_quarter(periods, season_year)
+  if (nrow(cur_p) == 0L) return(NULL)
+  prior_p <- prior_quarter(periods, cur_p$end)
+  if (nrow(prior_p) == 0L) return(NULL)
+  cur <- period_sources(quarters, cur_p$end)
+  prior <- period_sources(quarters, prior_p$end)
+  best_is_manual <- cur$method[1] == "text-extracted"
+  same_class <- cur[(cur$method == "text-extracted") == best_is_manual, ]
+  paired <- same_class[same_class$source_ref %in% prior$source_ref, ]
+  if (nrow(paired) > 0L) {
+    list(cur = paired[1, ], prior = prior[prior$source_ref == paired$source_ref[1], ][1, ],
+         basis = "same-filing")
+  } else {
+    list(cur = cur[1, ], prior = prior[1, ], basis = "cross-filing")
+  }
 }
 
 ticker_growth <- function(ticker, years, ctx) {
@@ -109,13 +146,13 @@ ticker_growth <- function(ticker, years, ctx) {
   quarters <- combine_revenue(xbrl, read_manual_revenue(manual_path, ticker))
 
   purrr::map(years, function(y) {
-    cur <- winter_quarter(quarters, y)
-    if (nrow(cur) == 0L) return(NULL)
-    prior <- prior_quarter(quarters, cur$end)
-    if (nrow(prior) == 0L) return(NULL)
+    pair <- pick_growth_pair(quarters, y)
+    if (is.null(pair)) return(NULL)
     tibble::tibble(ticker = ticker, season_year = as.integer(y),
-                   growth = cur$val / prior$val - 1, method = cur$method,
-                   source_url = paste(unique(c(cur$source_ref, prior$source_ref)), collapse = "; "))
+                   growth = pair$cur$val / pair$prior$val - 1, method = pair$cur$method,
+                   source_url = paste(unique(c(pair$cur$source_ref, pair$prior$source_ref)),
+                                      collapse = "; "),
+                   prior_basis = pair$basis)
   }) |> dplyr::bind_rows()
 }
 
@@ -150,7 +187,7 @@ test_revenue_change <- function(params, years, ctx) {
       }),
       deviation = growth - baseline) |>
     dplyr::summarise(
-      detail = list(tibble::tibble(ticker, growth, baseline, method, source_url)),
+      detail = list(tibble::tibble(ticker, growth, baseline, method, source_url, prior_basis)),
       source_ref = paste(source_url, collapse = "; "),
       value = mean(growth),
       mean_baseline = if (all(is.na(baseline))) NA_real_ else mean(baseline, na.rm = TRUE),
