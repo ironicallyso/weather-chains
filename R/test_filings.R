@@ -47,6 +47,14 @@ quarter_candidates <- function(filings) {
                   end = report_date)
 }
 
+# The season's winter quarter and its earnings 8-K (at most one row): the
+# shared "season -> quarter end -> 8-K" step of the filing and return tests.
+winter_earnings_8k <- function(filings, candidates, season_year) {
+  q <- winter_quarter(candidates, season_year)
+  list(quarter = q,
+       k = if (nrow(q) > 0L) find_earnings_8k(filings, q$end) else filings[0, ])
+}
+
 # The original filing for a report date: unamended forms first, then earliest filed.
 pick_periodic_filing <- function(candidates, end) {
   rows <- candidates[candidates$end == end, ]
@@ -112,10 +120,11 @@ ticker_mentions <- function(ticker, years, regex, ctx) {
   candidates <- quarter_candidates(filings)
 
   scored <- purrr::map(years, function(y) {
-    q <- winter_quarter(candidates, y)
+    ev <- winter_earnings_8k(filings, candidates, y)
+    q <- ev$quarter
     if (nrow(q) == 0L) return(NULL)
     periodic <- pick_periodic_filing(candidates, q$end)
-    k <- find_earnings_8k(filings, q$end)
+    k <- ev$k
     urls <- c(filing_doc_url(periodic, cik),
               if (nrow(k) > 0L) earnings_doc_url(k[1, ], cik, ctx))
     texts <- purrr::map_chr(urls, \(u) fetch_filing_text(u, refresh = ctx$refresh,

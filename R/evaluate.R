@@ -13,7 +13,8 @@ lockfile_path <- "renv.lock"
 wc_test_registry <- function() {
   list(weather_anomaly = test_weather_anomaly,
        revenue_change = test_revenue_change,
-       filing_mentions = test_filing_mentions)
+       filing_mentions = test_filing_mentions,
+       abnormal_return = test_abnormal_return)
 }
 
 wc_trigger_registry <- function() {

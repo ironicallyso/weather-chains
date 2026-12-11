@@ -32,7 +32,10 @@ read_enso_events <- function(path) {
   readr::read_csv(path, col_types = readr::cols(.default = "c",
                                                  season_year = "i"),
                   na = character()) |>
-    dplyr::mutate(season_year = as.integer(season_year))
+    # na = character() keeps a blank status_note as "" (compared as text), so a
+    # blank advisory date is converted here: "" -> NA, then parsed as Date.
+    dplyr::mutate(season_year = as.integer(season_year),
+                  first_advisory_date = as.Date(dplyr::na_if(first_advisory_date, "")))
 }
 
 # One year's result. The window's last observed season gives the provisional
