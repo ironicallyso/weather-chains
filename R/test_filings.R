@@ -73,17 +73,33 @@ earnings_doc_url <- function(row, cik, ctx) {
 # (?i) makes every term case-insensitive; terms are regex fragments.
 terms_regex <- function(terms) paste0("(?i)(", paste(terms, collapse = "|"), ")")
 
+# A matched sentence found in this many distinct season-years of one ticker's
+# filings is boilerplate (risk-factor and forward-looking wording), not news.
+boilerplate_min_years <- 3L
+
+# Lowercase, drop digits and punctuation, squeeze spaces: so "fiscal 2016" and
+# "fiscal 2017" versions of the same sentence compare equal.
+normalise_sentence <- function(x) {
+  x |>
+    stringr::str_to_lower() |>
+    stringr::str_remove_all("[[:digit:][:punct:]]") |>
+    stringr::str_squish()
+}
+
+# Words in all docs, and every matching sentence with its match count.
 score_docs <- function(texts, regex) {
   words <- purrr::map_int(texts, \(t) {
     t <- stringr::str_trim(t)
     if (identical(t, "")) 0L else length(stringr::str_split_1(t, whitespace_regex))
   })
-  sentences <- purrr::map(texts, \(t) {
-    s <- stringr::str_trim(stringr::str_split_1(t, sentence_split_regex))
-    s[stringr::str_detect(s, regex)]
-  }) |> unlist() |> unique()
-  list(matches = sum(purrr::map_int(texts, \(t) sum(stringr::str_count(t, regex)))),
-       words = sum(words), sentences = sentences %||% character())
+  sentences <- purrr::map(texts, \(t) stringr::str_trim(stringr::str_split_1(t, sentence_split_regex))) |>
+    unlist()
+  # Every occurrence counts toward the rate; display de-duplicates later.
+  sentences <- sentences[stringr::str_detect(sentences, regex)]
+  list(words = sum(words),
+       matched = tibble::tibble(sentence = sentences,
+                                n = stringr::str_count(sentences, regex),
+                                norm = normalise_sentence(sentences)))
 }
 
 ticker_mentions <- function(ticker, years, regex, ctx) {
@@ -92,7 +108,7 @@ ticker_mentions <- function(ticker, years, regex, ctx) {
   filings <- list_filings(cik, refresh = ctx$refresh, cache_dir = ctx$cache_dir)
   candidates <- quarter_candidates(filings)
 
-  purrr::map(years, function(y) {
+  scored <- purrr::map(years, function(y) {
     q <- winter_quarter(candidates, y)
     if (nrow(q) == 0L) return(NULL)
     periodic <- pick_periodic_filing(candidates, q$end)
@@ -101,11 +117,21 @@ ticker_mentions <- function(ticker, years, regex, ctx) {
               if (nrow(k) > 0L) earnings_doc_url(k[1, ], cik, ctx))
     texts <- purrr::map_chr(urls, \(u) fetch_filing_text(u, refresh = ctx$refresh,
                                                         cache_dir = ctx$cache_dir))
-    s <- score_docs(texts, regex)
-    tibble::tibble(ticker = ticker, season_year = as.integer(y),
-                   rate = if (s$words > 0L) s$matches / s$words * words_per_rate else NA_real_,
-                   sentences = list(s$sentences), urls = list(urls),
-                   source_url = paste(urls, collapse = "; "))
+    c(list(season_year = as.integer(y), urls = urls), score_docs(texts, regex))
+  }) |> purrr::compact()
+  if (length(scored) == 0L) return(NULL)
+
+  # Boilerplate is judged within this call's years for the ticker.
+  year_counts <- purrr::map(scored, \(s) unique(s$matched$norm)) |> unlist() |> table()
+  boilerplate <- names(year_counts)[year_counts >= boilerplate_min_years]
+
+  purrr::map(scored, function(s) {
+    m <- dplyr::mutate(s$matched, boiler = norm %in% boilerplate)
+    tibble::tibble(ticker = ticker, season_year = s$season_year,
+                   rate = if (s$words > 0L) sum(m$n[!m$boiler]) / s$words * words_per_rate else NA_real_,
+                   n_matches = sum(m$n), n_boilerplate = sum(m$n[m$boiler]),
+                   sentences = list(unique(m$sentence[!m$boiler])), urls = list(s$urls),
+                   source_url = paste(s$urls, collapse = "; "))
   }) |> dplyr::bind_rows()
 }
 
@@ -115,7 +141,8 @@ test_filing_mentions <- function(params, years, ctx) {
     dplyr::bind_rows()
   per_ticker <- dplyr::filter(per_ticker, !is.na(rate))
   aggregate_ticker_years(per_ticker, "rate", "source_url",
-                         c("ticker", "rate", "baseline", "sentences", "urls"),
+                         c("ticker", "rate", "baseline", "n_matches", "n_boilerplate",
+                           "sentences", "urls"),
                          normal_season_years(ctx, years)) |>
     dplyr::mutate(hit = deviation > 0, .after = deviation)
 }

@@ -48,7 +48,7 @@ filings_ctx <- function(env = parent.frame()) {
 
 # One year: 10-Q (1000 words, q_matches matches) + 8-K EX-99.1 (1000 words,
 # k_matches matches). Matches are spread so rate = (q + k) / 2000 * 10,000.
-year_world <- function(y, q_matches, k_matches) {
+year_world <- function(y, q_matches, k_matches, sentence = warm) {
   q_acc <- sprintf("0000000123-%02d-000001", y %% 100)
   k_acc <- sprintf("0000000123-%02d-000002", y %% 100)
   list(
@@ -57,8 +57,8 @@ year_world <- function(y, q_matches, k_matches) {
       filing_row("8-K", paste0(y, "-03-10"), paste0(y, "-02-28"), k_acc,
                  items = "2.02,9.01")),
     texts = rlang::set_names(
-      list(make_text(1000, rep(warm, q_matches)),
-           make_text(1000, rep(warm, k_matches))),
+      list(make_text(1000, rep(sentence, q_matches)),
+           make_text(1000, rep(sentence, k_matches))),
       c(paste0(archive_dir(q_acc), "main.htm"), paste0(archive_dir(k_acc), "ex991.htm"))),
     index = rlang::set_names(list(c("main.htm", "ex991.htm")), k_acc))
 }
@@ -178,7 +178,10 @@ test_that("EX-99 fallbacks: any EX-99, then primary doc; pre-2001 uses the .txt"
 
 test_that("baseline is the leave-one-out mean of non-episode years; hit follows the deviation", {
   # Matches per filing pair 1, 4, 3 -> rates 10, 40, 30; 2018 has no filings.
-  w <- purrr::map2(c(2015, 2016, 2017), c(1, 4, 3), \(y, m) year_world(y, m, m))
+  # A distinct sentence per year, so none is boilerplate (it would need 3 years).
+  uniq <- c("alpha", "beta", "gamma")
+  w <- purrr::pmap(list(c(2015, 2016, 2017), c(1, 4, 3), uniq), \(y, m, u)
+    year_world(y, m, m, paste("Management noted warm weather", u, "hurt demand.")))
   filings <- dplyr::bind_rows(purrr::map(w, "filings"))
   texts <- purrr::flatten(purrr::map(w, "texts"))
   idx <- purrr::flatten(purrr::map(w, "index"))
@@ -208,4 +211,52 @@ test_that("an unknown ticker is absent and the registry has filing_mentions", {
   res <- test_filing_mentions(p, 2016L, filings_ctx())
   expect_equal(res$detail[[1]]$ticker, "T")
   expect_identical(wc_test_registry()$filing_mentions, test_filing_mentions)
+})
+
+# Per-year worlds with a chosen sentence per filing pair (10-Q holds it).
+sentence_world <- function(sentences_by_year) {
+  w <- purrr::imap(sentences_by_year, function(sent, y) {
+    y <- as.integer(y)
+    ww <- year_world(y, 0, 0)
+    ww$texts[[1]] <- make_text(1000, sent)
+    ww
+  })
+  list(filings = dplyr::bind_rows(purrr::map(w, "filings")),
+       texts = purrr::flatten(purrr::map(w, "texts")),
+       index = purrr::flatten(purrr::map(w, "index")))
+}
+
+test_that("a sentence in 3 distinct years is boilerplate; one in 2 years is kept", {
+  common <- "Our results depend on warm weather patterns."
+  twice <- "Warm weather lifted spring sales."
+  w <- sentence_world(list("2015" = c(common, twice), "2016" = c(common, twice),
+                           "2017" = common, "2018" = "Nothing here."))
+  mock_filings(w$filings, w$texts, w$index)
+  res <- test_filing_mentions(terms_params, 2015:2018, filings_ctx())
+  d <- function(y) res$detail[[which(res$season_year == y)]]
+  expect_equal(d(2015)$sentences[[1]], twice)
+  expect_equal(d(2015)$n_matches, 2L)
+  expect_equal(d(2015)$n_boilerplate, 1L)
+  # Only the kept match counts; the denominator is the full 2,000 words of both docs.
+  expect_equal(res$value[res$season_year == 2015], 1 / 2000 * 10000)
+  expect_equal(res$value[res$season_year == 2017], 0)
+  expect_length(d(2017)$sentences[[1]], 0L)
+})
+
+test_that("boilerplate normalisation ignores digits, case, punctuation", {
+  w <- sentence_world(list("2015" = "In fiscal 2015, warm weather hurt us.",
+                           "2016" = "In FISCAL 2016 warm weather hurt us!",
+                           "2017" = "In fiscal 2017, warm weather hurt us."))
+  mock_filings(w$filings, w$texts, w$index)
+  res <- test_filing_mentions(terms_params, 2015:2017, filings_ctx())
+  expect_equal(res$value, c(0, 0, 0))
+  expect_equal(purrr::map_int(res$detail, \(d) d$n_boilerplate), c(1L, 1L, 1L))
+})
+
+test_that("boilerplate is judged only within the evaluated years", {
+  common <- "Our results depend on warm weather patterns."
+  w <- sentence_world(list("2015" = common, "2016" = common, "2017" = common))
+  mock_filings(w$filings, w$texts, w$index)
+  res <- test_filing_mentions(terms_params, 2015:2016, filings_ctx())
+  expect_equal(res$value, c(5, 5))
 })
