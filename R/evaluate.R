@@ -15,7 +15,7 @@ wc_test_registry <- function() {
 }
 
 wc_trigger_registry <- function() {
-  setNames(list(), character())
+  list(enso_episode = trigger_enso_episode)
 }
 
 default_current_season_year <- function(today = Sys.Date()) {

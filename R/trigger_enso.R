@@ -1,0 +1,83 @@
+# El Nino trigger: decides which winters count as strong-ENSO episodes.
+
+# Used when ctx$enso_events_path is not supplied.
+enso_events_default_path <-
+  system.file("extdata/enso_events.csv", package = "weatherchains")
+strong_note <- "el_nino_strong"
+
+# The ONI labels a season by its middle-month year for JJA..NDJ, but the
+# season-year is named for the January it contains, so these roll forward one
+# year. DJF..MJJ already carry the January year.
+oni_seasons <- c("DJF", "JFM", "FMA", "MAM", "AMJ", "MJJ",
+                 "JJA", "JAS", "ASO", "SON", "OND", "NDJ")
+prior_year_seasons <- c("JJA", "JAS", "ASO", "SON", "OND", "NDJ")
+# Only these can end a season-year window (target must fall in Jan-year).
+target_seasons <- setdiff(oni_seasons, prior_year_seasons)
+
+# Seasons in season_year Y's window: JJA..NDJ of Y-1 then DJF..target of Y,
+# in chronological order.
+enso_window <- function(target) {
+  c(prior_year_seasons, target_seasons[seq_len(match(target, target_seasons))])
+}
+
+with_season_year <- function(oni) {
+  oni |>
+    dplyr::mutate(season_year = year + as.integer(season %in% prior_year_seasons))
+}
+
+read_enso_events <- function(path) {
+  readr::read_csv(path, col_types = readr::cols(.default = "c",
+                                                 season_year = "i"),
+                  na = character()) |>
+    dplyr::mutate(season_year = as.integer(season_year))
+}
+
+# One year's result. The window's last observed season gives the provisional
+# fallback, since a partial winter must not be averaged.
+enso_year_row <- function(y, oni, target, min_oni, current_year, events) {
+  window <- enso_window(target)
+  obs <- oni[oni$season_year == y & oni$season %in% window, ]
+  obs <- obs[order(match(obs$season, window)), ]
+  peak <- if (nrow(obs) > 0) max(obs$anom) else NA_real_
+  target_anom <- obs$anom[obs$season == target]
+
+  if (length(target_anom) == 1) {
+    return(tibble::tibble(season_year = y, peak_oni = peak,
+                          is_episode = target_anom >= min_oni,
+                          status = "observed"))
+  }
+  if (y != current_year) {
+    return(tibble::tibble(season_year = y, peak_oni = peak,
+                          is_episode = NA, status = "observed"))
+  }
+  # Current season, DJF not yet published: curated advisory note wins, else
+  # the latest observed season is the best available evidence.
+  row <- events[events$season_year == y, ]
+  is_ep <- if (nrow(row) > 0) {
+    row$status_note[1] == strong_note
+  } else if (nrow(obs) > 0) {
+    obs$anom[nrow(obs)] >= min_oni
+  } else {
+    NA
+  }
+  tibble::tibble(season_year = y, peak_oni = peak, is_episode = is_ep,
+                 status = "provisional")
+}
+
+trigger_enso_episode <- function(params, years, ctx) {
+  target <- params$season
+  if (!target %in% target_seasons) {
+    stop(sprintf("enso_episode: season must be one of %s, got '%s'",
+                 paste(target_seasons, collapse = ", "), target), call. = FALSE)
+  }
+  oni <- fetch_oni(refresh = ctx$refresh, cache_dir = ctx$cache_dir) |>
+    with_season_year()
+  events_path <- ctx$enso_events_path %||% enso_events_default_path
+  events <- read_enso_events(events_path)
+
+  purrr::map(years, enso_year_row, oni = oni, target = target,
+             min_oni = params$min_oni, current_year = ctx$current_season_year,
+             events = events) |>
+    dplyr::bind_rows() |>
+    dplyr::mutate(season_year = as.integer(season_year))
+}
