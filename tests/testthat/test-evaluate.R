@@ -1,0 +1,113 @@
+fake_trigger <- function(params, years, ctx) tibble::tibble(
+  season_year = 2001:2008, peak_oni = 0,
+  is_episode = c(TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE),
+  status = c(rep("observed", 7), "provisional"))
+fake_link <- function(hits, yrs = 2001:2008) function(params, years, ctx) tibble::tibble(
+  season_year = yrs, value = 0, baseline = 0, deviation = ifelse(hits, 1, -1),
+  hit = hits, source_ref = "x", detail = list(NULL))
+
+link1_hits <- c(TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, NA)
+link2_hits <- c(TRUE, FALSE, NA, TRUE, FALSE, FALSE, TRUE, NA)
+
+fake_registry <- list(
+  t1 = fake_link(link1_hits),
+  t2 = fake_link(link2_hits),
+  # Only has data from 2005, like a ticker listed late.
+  t3 = fake_link(c(TRUE, FALSE, TRUE, NA), yrs = 2005:2008)
+)
+fake_triggers <- list(fake_trig = fake_trigger)
+
+make_chain <- function(tests = c("t1", "t2")) {
+  structure(
+    list(id = "c", title = "c", years = list(from = 2001L, to = 2008L),
+         trigger = list(type = "fake_trig", params = list()),
+         links = lapply(seq_along(tests), function(i) list(
+           id = paste0("l", i), claim = "claim", test = tests[i],
+           params = list(expect = "positive")))),
+    class = "wc_chain")
+}
+run_fake <- function(tests = c("t1", "t2")) {
+  evaluate_chain(make_chain(tests), list(current_season_year = 2008L),
+                 registry = fake_registry, triggers = fake_triggers)
+}
+
+test_that("conditional uses upstream-held years and excludes pending/not_evaluable", {
+  res <- run_fake()
+  l1 <- res$links$l1
+  expect_equal(c(l1$conditional$hits, l1$conditional$n), c(3, 4))
+  expect_equal(c(l1$base_rate$hits, l1$base_rate$n), c(1, 3))
+  expect_equal(l1$verdict, "held")
+  expect_equal(l1$table$status[l1$table$season_year == 2008], "pending")
+
+  l2 <- res$links$l2
+  expect_equal(c(l2$conditional$hits, l2$conditional$n), c(2, 4))
+  expect_equal(l2$verdict, "broke")
+  expect_equal(l2$table$status[l2$table$season_year == 2003], "not_evaluable")
+  expect_equal(names(l1$lift), c("mean", "lo80", "hi80"))
+})
+
+test_that("end_to_end counts observed episodes where every link up to here hit", {
+  l2 <- run_fake()$links$l2
+  expect_equal(c(l2$end_to_end$hits, l2$end_to_end$n), c(2, 4))
+  expect_equal(run_fake()$chain_prob$observed_end_to_end[[1]], l2$end_to_end)
+})
+
+test_that("years with no rows from a test are not_evaluable and not counted", {
+  l3 <- run_fake(c("t1", "t2", "t3"))$links$l3
+  early <- l3$table$season_year <= 2004
+  expect_true(all(l3$table$status[early] == "not_evaluable"))
+  expect_true(all(is.na(l3$table$hit[early])))
+  # Upstream (link 2) hits are 2001, 2004, 2007: only 2007 is in range.
+  expect_equal(l3$conditional$n, 1)
+})
+
+test_that("verdict is pending when every upstream-held year is pending", {
+  reg <- list(t1 = fake_link(c(NA, NA, NA, NA, NA, NA, NA, NA)))
+  trig <- function(params, years, ctx) tibble::tibble(
+    season_year = 2001:2008, peak_oni = 0,
+    is_episode = c(rep(FALSE, 7), TRUE), status = "observed")
+  chain <- make_chain("t1")
+  chain$years$from <- 2008L
+  res <- evaluate_chain(chain, list(current_season_year = 2008L),
+                        registry = reg, triggers = list(fake_trig = trig))
+  expect_equal(res$links$l1$verdict, "pending")
+})
+
+test_that("flag fires when verdict and effect disagree", {
+  eff <- function(lo, hi) tibble::tibble(lo95 = lo, hi95 = hi)
+  expect_true(verdict_flag("held", eff(-1, 2), "positive"))
+  expect_false(verdict_flag("held", eff(1, 2), "positive"))
+  expect_true(verdict_flag("held", eff(1, 2), "negative"))
+  expect_false(verdict_flag("held", eff(-2, -1), "negative"))
+  expect_true(verdict_flag("broke", eff(1, 2), "positive"))
+  expect_false(verdict_flag("broke", eff(-1, 2), "positive"))
+  expect_true(verdict_flag("broke", eff(-2, -1), "negative"))
+  expect_true(verdict_flag("held", eff(-1, 2), "present"))
+  expect_false(verdict_flag("held", eff(NA_real_, NA_real_), "positive"))
+  expect_false(verdict_flag("too_few", eff(1, 2), "positive"))
+})
+
+test_that("current_season_year defaults roll over in July", {
+  expect_equal(default_current_season_year(as.Date("2026-12-11")), 2027L)
+  expect_equal(default_current_season_year(as.Date("2026-06-30")), 2026L)
+})
+
+test_that("run_meta records the chain path when present", {
+  chain <- make_chain()
+  attr(chain, "path") <- "x.yml"
+  res <- evaluate_chain(chain, list(current_season_year = 2008L),
+                        registry = fake_registry, triggers = fake_triggers)
+  expect_equal(res$run_meta$chain_file, "x.yml")
+  expect_true(is.na(run_fake()$run_meta$chain_file))
+})
+
+test_that("read_chain validates against the registry by default", {
+  local_mocked_bindings(wc_test_registry = function() list(fake_test = identity))
+  path <- withr::local_tempfile(fileext = ".yml")
+  writeLines(c("id: c", "trigger:", "  type: enso_episode", "links:",
+               "  - id: a", "    claim: x", "    test: fake_test",
+               "    params:", "      expect: positive"), path)
+  chain <- read_chain(path)
+  expect_equal(chain$links[[1]]$test, "fake_test")
+  expect_equal(attr(chain, "path"), path)
+})

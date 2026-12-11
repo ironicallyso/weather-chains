@@ -1,0 +1,187 @@
+# Generic chain evaluator. Test types plug in through the two registries; this
+# file knows nothing about weather or markets.
+
+# Season-years are named for the January they contain, so from July onward the
+# "current" season is the one that ends next year.
+season_rollover_month <- 7L
+# Width of the lift interval; 80% matches the first credible level reported.
+lift_level <- 0.80
+lockfile_path <- "renv.lock"
+
+# Later tasks register an entry by editing the list literal; the empty named
+# list keeps names() well-defined for read_chain() until then.
+wc_test_registry <- function() {
+  setNames(list(), character())
+}
+
+wc_trigger_registry <- function() {
+  setNames(list(), character())
+}
+
+default_current_season_year <- function(today = Sys.Date()) {
+  year <- as.integer(format(today, "%Y"))
+  month <- as.integer(format(today, "%m"))
+  if (month >= season_rollover_month) year + 1L else year
+}
+
+build_ctx <- function(ctx_overrides) {
+  ctx <- list(
+    cache_dir = wc_params()$cache_dir,
+    refresh = FALSE,
+    current_season_year = default_current_season_year(),
+    episodes = NULL
+  )
+  utils::modifyList(ctx, ctx_overrides)
+}
+
+# Missing data is never a miss: in the current season it may still arrive
+# (pending); in a past season it never will (not_evaluable).
+hit_status <- function(hit, season_year, current_season_year) {
+  dplyr::case_when(
+    isTRUE_vec(hit) ~ "hit",
+    isFALSE_vec(hit) ~ "miss",
+    season_year == current_season_year ~ "pending",
+    TRUE ~ "not_evaluable"
+  )
+}
+isTRUE_vec <- function(x) !is.na(x) & x
+isFALSE_vec <- function(x) !is.na(x) & !x
+
+# Years the test returned no row for are joined in with hit NA, so a ticker
+# with no early data yields not_evaluable years rather than silently shorter
+# tallies.
+run_link_test <- function(link, years, ctx, upstream_held, registry) {
+  res <- registry[[link$test]](link$params, years, ctx)
+  tibble::tibble(season_year = years) |>
+    dplyr::left_join(
+      dplyr::select(res, season_year, value, baseline, deviation, hit,
+                    source_ref, detail),
+      by = "season_year"
+    ) |>
+    dplyr::mutate(
+      upstream_held = upstream_held,
+      status = hit_status(hit, season_year, ctx$current_season_year)
+    )
+}
+
+count_tally <- function(table, rows) {
+  counted <- table[rows & table$status %in% c("hit", "miss"), ]
+  list(hits = sum(counted$status == "hit"), n = nrow(counted))
+}
+
+# Conditional minus base-rate, drawn from the same Beta posteriors the report
+# shows, under the shared seed so reruns match.
+lift_summary <- function(cond, base) {
+  diff <- withr::with_seed(wc_params()$seed, {
+    link_draws(cond$hits, cond$n, wc_params()$prob_draws) -
+      link_draws(base$hits, base$n, wc_params()$prob_draws)
+  })
+  summarise_draws(diff, lift_level)
+}
+
+# "present" has no sign of its own, so it is judged as a positive effect.
+expected_sign <- function(expect) if (identical(expect, "negative")) -1 else 1
+
+# TRUE when the verdict and the Welch statistics tell different stories.
+# An unavailable CI cannot contradict anything.
+verdict_flag <- function(verdict, effect, expect) {
+  if (is.na(effect$lo95) || is.na(effect$hi95)) return(FALSE)
+  # Flip to the expected direction so one rule covers both signs.
+  lo <- if (expected_sign(expect) > 0) effect$lo95 else -effect$hi95
+  hi <- if (expected_sign(expect) > 0) effect$hi95 else -effect$lo95
+  if (verdict == "held") return(lo <= 0)
+  if (verdict == "broke") return(lo > 0)
+  FALSE
+}
+
+link_verdict_or_pending <- function(table, cond) {
+  upstream_status <- table$status[table$upstream_held]
+  if (length(upstream_status) > 0L && all(upstream_status == "pending")) {
+    return("pending")
+  }
+  link_verdict(cond$hits, cond$n)
+}
+
+evaluate_link <- function(link, years, ctx, upstream_held, registry) {
+  table <- run_link_test(link, years, ctx, upstream_held, registry)
+  cond <- count_tally(table, table$upstream_held)
+  base <- count_tally(table, !table$upstream_held)
+  effect <- welch_effect(table$deviation[table$upstream_held],
+                         table$deviation[!table$upstream_held])
+  verdict <- link_verdict_or_pending(table, cond)
+  list(
+    id = link$id, claim = link$claim, test = link$test, params = link$params,
+    table = table,
+    conditional = beta_posterior(cond$hits, cond$n),
+    base_rate = beta_posterior(base$hits, base$n),
+    lift = lift_summary(cond, base),
+    end_to_end = NULL,
+    verdict = verdict,
+    effect = effect,
+    flag = verdict_flag(verdict, effect, link$params$expect)
+  )
+}
+
+run_metadata <- function(chain) {
+  lock <- if (file.exists(lockfile_path) && requireNamespace("renv", quietly = TRUE)) {
+    packages <- renv::lockfile_read(lockfile_path)$Packages
+    vapply(packages, function(p) p$Version, character(1))
+  } else {
+    NULL
+  }
+  list(
+    time = Sys.time(),
+    params = wc_params(),
+    chain_file = attr(chain, "path") %||% NA_character_,
+    r_version = R.version.string,
+    package_versions = lock
+  )
+}
+
+evaluate_chain <- function(chain, ctx_overrides = list(),
+                           registry = wc_test_registry(),
+                           triggers = wc_trigger_registry()) {
+  ctx <- build_ctx(ctx_overrides)
+  last_year <- if (is.na(chain$years$to)) ctx$current_season_year else chain$years$to
+  years <- seq.int(chain$years$from, last_year)
+
+  # The trigger runs first: every link test sees its episodes for baselines.
+  episodes <- triggers[[chain$trigger$type]](chain$trigger$params, years, ctx)
+  ctx$episodes <- episodes
+  is_episode <- tibble::tibble(season_year = years) |>
+    dplyr::left_join(episodes, by = "season_year") |>
+    dplyr::pull(is_episode) |>
+    tidyr::replace_na(FALSE)
+
+  # Denominator for end-to-end: only observed episodes; provisional ones may
+  # still change, so they are not counted either way.
+  observed_episode <- is_episode & years %in%
+    episodes$season_year[episodes$status == "observed"]
+
+  links <- list()
+  upstream_held <- is_episode
+  all_hit <- is_episode
+  for (link in chain$links) {
+    res <- evaluate_link(link, years, ctx, upstream_held, registry)
+    all_hit <- all_hit & res$table$status == "hit"
+    res$end_to_end <- tibble::tibble(hits = sum(all_hit & observed_episode),
+                                     n = sum(observed_episode))
+    # A link that did not hit (including NA) hands nothing downstream.
+    upstream_held <- res$table$status == "hit"
+    res$table <- dplyr::mutate(res$table, is_episode = is_episode, .after = season_year)
+    res$table <- dplyr::select(res$table, season_year, is_episode, upstream_held,
+                               value, baseline, deviation, hit, status,
+                               source_ref, detail)
+    links[[length(links) + 1L]] <- res
+  }
+  names(links) <- purrr::map_chr(links, "id")
+
+  counts <- purrr::map_dfr(links, ~ dplyr::select(.x$conditional, hits, n))
+  chain_prob <- dplyr::mutate(
+    chain_probability(counts),
+    observed_end_to_end = list(links[[length(links)]]$end_to_end)
+  )
+
+  list(chain = chain, episodes = episodes, links = links,
+       chain_prob = chain_prob, run_meta = run_metadata(chain))
+}

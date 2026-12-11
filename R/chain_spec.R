@@ -40,7 +40,8 @@ read_chain <- function(path, known_tests = names(wc_test_registry())) {
       trigger = list(type = trigger_type, params = raw$trigger$params %||% list()),
       links = links
     ),
-    class = "wc_chain"
+    class = "wc_chain",
+    path = path
   )
 }
 
