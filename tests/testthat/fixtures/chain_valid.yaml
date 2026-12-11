@@ -1,0 +1,17 @@
+id: test-chain
+title: Test chain
+trigger:
+  type: oni_event
+  params:
+    phase: la_nina
+links:
+  - id: cold_winter
+    claim: Cold winter follows the trigger
+    test: weather_anomaly
+    params:
+      expect: negative
+  - id: revenue_up
+    claim: Revenue rises after a cold winter
+    test: revenue_change
+    params:
+      expect: positive
