@@ -97,3 +97,13 @@ test_that("a past year missing its target season is NA but observed", {
 test_that("enso_episode is registered", {
   expect_true("enso_episode" %in% names(wc_trigger_registry()))
 })
+
+test_that("default events path resolves to the shipped CSV and the trigger runs without an override", {
+  mock_oni()
+  expect_true(file.exists(enso_events_default_path()))
+  ctx <- list(current_season_year = 2018L, cache_dir = withr::local_tempdir(),
+              refresh = FALSE)
+  res <- trigger_enso_episode(list(min_oni = min_oni_test, season = "DJF"),
+                              2016L, ctx)
+  expect_true(res$is_episode)
+})

@@ -1,6 +1,6 @@
 season_year,first_advisory_date,status_note,source_url
-1998,,el_nino_strong,https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/enso_disc_jan1998/ensodisc.html
+1998,,el_nino_strong,
 2010,2009-07-09,el_nino_strong,https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/enso_disc_jul2009/ensodisc.html
 2016,2015-03-05,el_nino_strong,https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/enso_disc_mar2015/ensodisc.html
 2024,2023-06-08,el_nino_strong,https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/enso_disc_jun2023/ensodisc.shtml
-2027,,el_nino_strong,https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/enso_advisory/ensodisc.shtml
+2027,2026-06-11,el_nino_strong,https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/enso_disc_jun2026/ensodisc.html

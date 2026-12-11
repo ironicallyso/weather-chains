@@ -1,8 +1,11 @@
 # El Nino trigger: decides which winters count as strong-ENSO episodes.
 
-# Used when ctx$enso_events_path is not supplied.
-enso_events_default_path <-
+# Used when ctx$enso_events_path is not supplied. A function, not a value:
+# system.file() at top level would be frozen at build time and break once the
+# package is installed elsewhere.
+enso_events_default_path <- function() {
   system.file("extdata/enso_events.csv", package = "weatherchains")
+}
 strong_note <- "el_nino_strong"
 
 # The ONI labels a season by its middle-month year for JJA..NDJ, but the
@@ -72,7 +75,7 @@ trigger_enso_episode <- function(params, years, ctx) {
   }
   oni <- fetch_oni(refresh = ctx$refresh, cache_dir = ctx$cache_dir) |>
     with_season_year()
-  events_path <- ctx$enso_events_path %||% enso_events_default_path
+  events_path <- ctx$enso_events_path %||% enso_events_default_path()
   events <- read_enso_events(events_path)
 
   purrr::map(years, enso_year_row, oni = oni, target = target,
