@@ -123,3 +123,13 @@ test_that("winter_quarter ignores non-quarter periods, ties go earlier, none giv
   expect_equal(nrow(winter_quarter(p[0, ], 2016)), 0)
   expect_equal(nrow(winter_quarter(p, 2005)), 0)
 })
+
+test_that("an Oct-Dec quarter alone is not the winter quarter (C1)", {
+  # 31 winter days is under winter_min_overlap_days, so no quarter qualifies
+  # and the season stays not_evaluable / pending instead of using autumn.
+  p <- tibble::tibble(start = as.Date("2017-10-01"), end = as.Date("2017-12-31"))
+  expect_equal(nrow(winter_quarter(p, 2018)), 0L)
+  # A Nov-Jan quarter covers 62 winter days and still counts.
+  q <- tibble::tibble(start = as.Date("2017-11-01"), end = as.Date("2018-01-31"))
+  expect_equal(nrow(winter_quarter(q, 2018)), 1L)
+})

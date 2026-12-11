@@ -2,7 +2,9 @@
 # winter quarter's filings? Scores each season's 10-Q/10-K plus the earnings
 # 8-K's press release for term mentions per 10,000 words.
 
-filing_forms <- c("10-Q", "10-K")
+# Transition reports (10-QT/10-KT) cover the stub period after a fiscal-year
+# change, which can be the only filing for that winter (VFC, 2018).
+filing_forms <- c("10-Q", "10-K", "10-QT", "10-KT")
 amended_form_suffix <- "/A"
 earnings_item <- "2.02"
 # Quarter-end candidates are modelled as 3-month periods ending on report_date.

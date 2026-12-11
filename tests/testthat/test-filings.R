@@ -279,3 +279,14 @@ test_that("quarter start clips at month end instead of overflowing", {
   q <- quarter_candidates(f)
   expect_equal(q$start, as.Date(c("2016-03-01", "2015-11-30")))
 })
+
+test_that("a 10-QT transition report covering Jan-Mar is the winter quarter (C1)", {
+  # VFC 2018: after a fiscal-year change the Jan-Mar stub was filed as a
+  # 10-QT; the only other candidate is the Oct-Dec 10-Q, which must lose.
+  f <- dplyr::bind_rows(
+    filing_row("10-Q", "2018-02-05", "2017-12-30", "0000000123-18-000001"),
+    filing_row("10-QT", "2018-05-01", "2018-03-31", "0000000123-18-000002"))
+  q <- winter_quarter(quarter_candidates(f), 2018L)
+  expect_equal(q$end, as.Date("2018-03-31"))
+  expect_equal(pick_periodic_filing(quarter_candidates(f), q$end)$form, "10-QT")
+})
