@@ -247,6 +247,8 @@ test_that("derived Q4 is one row per 10-K, using the earliest 9M filing", {
   expect_equal(v("A2", "2024-01-31"), 310)
   expect_equal(v("A2", "2025-01-31"), 320)
   expect_equal(d$recency[d$source_ref == "A2"][1], as.Date("2025-03-20"))
+  expect_equal(d$source_ref_9m[d$source_ref == "A2" & d$end == as.Date("2024-01-31")], "Q1")
+  expect_equal(d$source_ref_9m[d$source_ref == "A2" & d$end == as.Date("2025-01-31")], "Q2")
 })
 
 test_that("derived-Q4 growth pairs within one 10-K and is labelled derived", {
@@ -257,7 +259,9 @@ test_that("derived-Q4 growth pairs within one 10-K and is labelled derived", {
   # 2025: A2 holds Q4 FY2024 (320) and FY2023 (310).
   expect_equal(g$growth, c(300 / 250 - 1, 320 / 310 - 1))
   expect_equal(g$prior_basis, c("same-filing-derived", "same-filing-derived"))
-  expect_equal(g$source_url, c("A1", "A2"))
+  # Both filings behind each derived value are listed (9M from the earliest filing).
+  expect_equal(g$source_url, c("A1 (FY) - Q1 (9M); A1 (FY) - Q0 (9M)",
+                               "A2 (FY) - Q2 (9M); A2 (FY) - Q1 (9M)"))
   expect_equal(g$method, c("xbrl-derived", "xbrl-derived"))
 })
 
@@ -272,4 +276,17 @@ test_that("XBRL class is preferred over a manual pair for a period both cover", 
   expect_equal(g$method, "xbrl")
   expect_equal(g$growth, 120 / 100 - 1)  # not the manual pair's 9.99
   expect_equal(g$prior_basis, "cross-filing")
+})
+
+test_that("same-filing-derived needs both paired rows derived", {
+  # A reports FY2023 (derived Q4 = 1000-700 = 300) and a standalone prior Q4 (250).
+  facts <- dplyr::bind_rows(
+    fy_row("2023-02-01", "2024-01-31", 1000, "A", "2024-03-20"),
+    fy_row("2023-02-01", "2023-10-31", 700, "Q1", "2023-12-10", "10-Q"),
+    fy_row("2022-11-01", "2023-01-31", 250, "A", "2024-03-20"))
+  local_mocked_bindings(ticker_cik = function(...) "CIKZ",
+                        fetch_companyfacts = function(...) facts)
+  g <- ticker_growth("Z", 2024, like_ctx(character()))
+  expect_equal(g$growth, 300 / 250 - 1)
+  expect_equal(g$prior_basis, "same-filing")
 })

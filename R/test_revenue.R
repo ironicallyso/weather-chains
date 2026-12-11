@@ -48,7 +48,10 @@ derive_q4 <- function(periods) {
   dplyr::inner_join(annual, ytd9, by = "start", suffix = c("_fy", "_9m")) |>
     dplyr::transmute(start = end_9m + 1, end = end_fy, val = val_fy - val_9m,
                      method = "xbrl-derived", source_ref = source_ref_fy,
-                     recency = recency_fy)
+                     recency = recency_fy,
+                     # Kept apart from source_ref (the pairing key) so a reader
+                     # can still check the 9M figure against its filing.
+                     source_ref_9m = source_ref_9m)
 }
 
 # One row per (period, filing): companyfacts repeats a period under every
@@ -74,7 +77,7 @@ clean_revenue_facts <- function(facts) {
 empty_periods <- function() {
   tibble::tibble(start = as.Date(character()), end = as.Date(character()),
                  val = numeric(), method = character(), source_ref = character(),
-                 recency = as.Date(character()))
+                 recency = as.Date(character()), source_ref_9m = character())
 }
 
 # Manual rows carry no filing date; a source that reports later periods is
@@ -128,11 +131,19 @@ pick_growth_pair <- function(quarters, season_year) {
   same_class <- cur[(cur$method == "text-extracted") == best_is_manual, ]
   paired <- same_class[same_class$source_ref %in% prior$source_ref, ]
   if (nrow(paired) > 0L) {
-    list(cur = paired[1, ], prior = prior[prior$source_ref == paired$source_ref[1], ][1, ],
-         basis = if (paired$method[1] == "xbrl-derived") "same-filing-derived" else "same-filing")
+    prior_row <- prior[prior$source_ref == paired$source_ref[1], ][1, ]
+    list(cur = paired[1, ], prior = prior_row,
+         basis = if (paired$method[1] == "xbrl-derived" && prior_row$method == "xbrl-derived")
+                    "same-filing-derived" else "same-filing")
   } else {
     list(cur = cur[1, ], prior = prior[1, ], basis = "cross-filing")
   }
+}
+
+# "A (FY) - B (9M)" for derived rows, so both filings behind the value show.
+source_label <- function(row) {
+  if (is.na(row$source_ref_9m)) row$source_ref
+  else sprintf("%s (FY) - %s (9M)", row$source_ref, row$source_ref_9m)
 }
 
 ticker_growth <- function(ticker, years, ctx) {
@@ -151,7 +162,7 @@ ticker_growth <- function(ticker, years, ctx) {
     if (is.null(pair)) return(NULL)
     tibble::tibble(ticker = ticker, season_year = as.integer(y),
                    growth = pair$cur$val / pair$prior$val - 1, method = pair$cur$method,
-                   source_url = paste(unique(c(pair$cur$source_ref, pair$prior$source_ref)),
+                   source_url = paste(unique(c(source_label(pair$cur), source_label(pair$prior))),
                                       collapse = "; "),
                    prior_basis = pair$basis)
   }) |> dplyr::bind_rows()
