@@ -61,6 +61,17 @@ test_that("list_filings parses forms, dates, items and pages", {
   expect_equal(calls$n, 2)
 })
 
+test_that("filings_block gives NA url when a filing has no primary document", {
+  # Pre-2001 filings list an empty primaryDocument; the url must be NA so the
+  # full-submission .txt fallback is used rather than a ".../NA" 404.
+  b <- list(form = list("10-K"), filingDate = list("1998-08-28"),
+            reportDate = list("1998-05-31"), accessionNumber = list("0001047469-98-020269"),
+            primaryDocument = list(""), items = list(""))
+  f <- filings_block(b, "0000000001")
+  expect_true(is.na(f$primary_doc))
+  expect_true(is.na(f$url))
+})
+
 test_that("fetch_companyfacts keeps USD duration revenue tags only", {
   withr::local_dir(withr::local_tempdir())
   mock_sec()

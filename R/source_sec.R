@@ -72,8 +72,10 @@ filings_block <- function(b, cik) {
     primary_doc = sec_chr(b$primaryDocument),
     items = sec_chr(b$items)
   ) |>
-    dplyr::mutate(url = paste0(sec_archives_url, as.numeric(cik), "/",
-                               gsub("-", "", accession), "/", primary_doc))
+    dplyr::mutate(url = dplyr::if_else(
+      is.na(primary_doc), NA_character_,
+      paste0(sec_archives_url, as.numeric(cik), "/",
+             gsub("-", "", accession), "/", primary_doc)))
 }
 
 list_filings <- function(cik, refresh = FALSE, cache_dir = wc_params()$cache_dir) {
