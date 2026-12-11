@@ -138,3 +138,13 @@ test_that("find_revenue_candidates finds revenue lines with numbers", {
   expect_equal(nrow(out), 1L)
   expect_equal(out$numbers[[1]], c(1234.5, 1100.0))
 })
+
+test_that("a manual Q4 row survives an XBRL annual period with the same end", {
+  xbrl <- tibble::tibble(start = as.Date("2023-02-01"), end = as.Date("2024-01-31"),
+                         val = 1000, method = "xbrl", source_ref = "annual")
+  manual <- tibble::tibble(start = as.Date("2023-11-01"), end = as.Date("2024-01-31"),
+                           val = 300, method = "text-extracted", source_ref = "http://x/q4")
+  out <- combine_revenue(xbrl, manual)
+  expect_equal(nrow(out), 1L)
+  expect_equal(out$method, "text-extracted")
+})

@@ -77,10 +77,16 @@ read_manual_revenue <- function(path, ticker) {
 
 # XBRL wins wherever it covers a period the manual rows also cover.
 combine_revenue <- function(xbrl, manual) {
-  dup <- purrr::map_lgl(manual$end, \(e) any(abs(as.numeric(xbrl$end - e)) <= period_match_days))
+  is_quarter <- \(d) {
+    days <- period_days(d$start, d$end)
+    days >= quarter_min_days & days <= quarter_max_days
+  }
+  # Only quarter-length XBRL rows can displace a manual quarter: an annual or
+  # 9M period ending the same day is filtered out later and must not win.
+  xbrl_quarters <- xbrl[is_quarter(xbrl), ]
+  dup <- purrr::map_lgl(manual$end, \(e) any(abs(as.numeric(xbrl_quarters$end - e)) <= period_match_days))
   dplyr::bind_rows(xbrl, manual[!dup, ]) |>
-    dplyr::filter(period_days(start, end) >= quarter_min_days,
-                  period_days(start, end) <= quarter_max_days)
+    dplyr::filter(is_quarter(dplyr::pick(start, end)))
 }
 
 # Prior-year quarter: ending 350-380 days earlier; the closest to a full year.
