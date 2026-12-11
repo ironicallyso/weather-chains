@@ -125,7 +125,7 @@ evaluate_link <- function(link, years, ctx, upstream_held, registry) {
   )
 }
 
-run_metadata <- function(chain) {
+run_metadata <- function(chain, current_season_year) {
   lock <- if (file.exists(lockfile_path) && requireNamespace("renv", quietly = TRUE)) {
     packages <- renv::lockfile_read(lockfile_path)$Packages
     vapply(packages, function(p) p$Version, character(1))
@@ -134,6 +134,8 @@ run_metadata <- function(chain) {
   }
   list(
     time = Sys.time(),
+    # The report's current-episode panel needs the season the run treated as now.
+    current_season_year = current_season_year,
     params = wc_params(),
     chain_file = attr(chain, "path") %||% NA_character_,
     r_version = R.version.string,
@@ -186,5 +188,5 @@ evaluate_chain <- function(chain, ctx_overrides = list(),
   )
 
   list(chain = chain, episodes = episodes, links = links,
-       chain_prob = chain_prob, run_meta = run_metadata(chain))
+       chain_prob = chain_prob, run_meta = run_metadata(chain, ctx$current_season_year))
 }

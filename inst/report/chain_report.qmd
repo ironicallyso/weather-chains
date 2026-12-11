@@ -1,0 +1,274 @@
+---
+title: "Weather chain report"
+format:
+  html:
+    embed-resources: true
+    toc: true
+    toc-depth: 3
+params:
+  results: results.rds
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup
+# Only tidyverse + knitr: the report must render from a bare R library.
+library(dplyr)
+library(purrr)
+library(stringr)
+library(tidyr)
+
+res <- readRDS(params$results)
+chain <- res$chain
+links <- res$links
+meta <- res$run_meta
+current_year <- meta$current_season_year
+
+# Colours for the verdict classes (also used in the diagram).
+verdict_colours <- c(held = "#c8e6c9", broke = "#ffcdd2",
+                     too_few = "#e0e0e0", pending = "#ffe0b2")
+verdict_strokes <- c(held = "#2e7d32", broke = "#c62828",
+                     too_few = "#616161", pending = "#ef6c00")
+verdict_words <- c(held = "held", broke = "broke", too_few = "too few years to judge",
+                   pending = "pending (data not in yet)")
+
+pct <- function(x) sprintf("%.0f%%", 100 * x)
+interval <- function(lo, hi) sprintf("%s to %s", pct(lo), pct(hi))
+tally <- function(x) sprintf("%d/%d", x$hits, x$n)
+
+# Markdown-special characters in free text (filing sentences, claims) would
+# otherwise be interpreted; escape them so the text shows as written.
+md_escape <- function(x) str_replace_all(x, "([\\\\`*_{}\\[\\]<>|#$~^])", "\\\\\\1")
+
+# Mermaid treats brackets, braces, parentheses and angle brackets as syntax, and
+# a double quote ends the label, so strip the first group and entity-encode
+# the quote. The <br/> is added after escaping so it survives.
+mermaid_escape <- function(x) {
+  x |> str_replace_all("[\\[\\]{}()<>]", " ") |>
+    str_replace_all("\"", "#quot;") |>
+    str_squish()
+}
+
+# source_ref may join several references with "; ", so split them for listing.
+src_entries <- function(refs) {
+  refs |> na.omit() |> str_split("; ") |> unlist() |> unique() |> sort()
+}
+```
+
+```{r}
+#| results: asis
+cat("**Chain:** ", md_escape(chain$title), "  \n", sep = "")
+cat("**Run time:** ", format(meta$time, "%Y-%m-%d %H:%M:%S %Z"), "  \n", sep = "")
+cat("**Current season-year:** ", current_year, "  \n", sep = "")
+cat("**Years covered:** ", min(links[[1]]$table$season_year), " to ",
+    max(links[[1]]$table$season_year), "\n", sep = "")
+```
+
+## Data vintage
+
+Run at `r format(meta$time, "%Y-%m-%d %H:%M:%S %Z")`. Each link read from these cached files and URLs:
+
+```{r}
+#| results: asis
+iwalk(links, function(l, id) {
+  cat("- **", md_escape(id), "**\n", sep = "")
+  entries <- src_entries(l$table$source_ref)
+  urls <- l$table$detail |> keep(is.data.frame) |>
+    map(~ .x[intersect(c("source_url", "urls"), names(.x))]) |>
+    unlist(use.names = FALSE) |> unique()
+  entries <- unique(c(entries, urls))
+  if (length(entries) == 0L) cat("    - no source recorded\n")
+  for (e in entries) cat("    - ", md_escape(e), "\n", sep = "")
+})
+cat("\n")
+```
+
+## The chain
+
+```{r}
+#| results: asis
+trigger_label <- sprintf("%s<br/>%d episodes", mermaid_escape(chain$trigger$type),
+                         sum(res$episodes$is_episode, na.rm = TRUE))
+link_nodes <- imap_chr(links, function(l, id) {
+  n <- l$conditional
+  sprintf("  n%d[\"%s<br/>cond %d/%d\"]:::%s", match(id, names(links)),
+          mermaid_escape(l$claim), n$hits, n$n, l$verdict)
+})
+edges <- sprintf("  %s --> n%d", c("T", sprintf("n%d", seq_len(length(links) - 1L))),
+                 seq_along(links))
+class_defs <- sprintf("  classDef %s fill:%s,stroke:%s,color:#000",
+                      names(verdict_colours), verdict_colours, verdict_strokes)
+cat("```{mermaid}\n",
+    paste(c("flowchart LR",
+            sprintf("  T[\"%s\"]:::trigger", trigger_label),
+            link_nodes, edges,
+            "  classDef trigger fill:#e3f2fd,stroke:#1565c0,color:#000",
+            class_defs), collapse = "\n"),
+    "\n```\n", sep = "")
+cat("\nGreen = held, red = broke, grey = too few years to judge, amber = pending. ",
+    "\"cond k/n\" is hits over evaluable years where the previous step held.\n", sep = "")
+```
+
+## Chain probability
+
+```{r}
+#| results: asis
+cp <- res$chain_prob
+obs <- cp$observed_end_to_end[[1]]
+cat(sprintf(paste0("Chain probability, P(final outcome | trigger) as the product of the link probabilities: ",
+                   "**%s** (80%% interval %s; 95%% interval %s).\n\n",
+                   "Observed end to end: **%d of %d** trigger episodes (%s).\n\n"),
+            pct(cp$mean), interval(cp$lo80, cp$hi80), interval(cp$lo95, cp$hi95),
+            obs$hits, obs$n, if (obs$n > 0) pct(obs$hits / obs$n) else "n/a"))
+cat("*A big gap between the two means the effect isn't flowing only through this chain.*\n")
+```
+
+## Links
+
+```{r}
+#| results: asis
+verdict_line <- function(l) {
+  flag <- if (isTRUE(l$flag)) {
+    " **Flag: the verdict and the classical test disagree** (the classical 95% interval does not back it), so read this link with care."
+  } else ""
+  sprintf("**Verdict: %s.**%s", verdict_words[[l$verdict]], flag)
+}
+
+episode_table <- function(tb) {
+  tb |>
+    transmute(`Season-year` = if_else(is_episode, paste0("**", season_year, "**"),
+                                      as.character(season_year)),
+              `Upstream held` = if_else(upstream_held, "yes", "no"),
+              Value = signif(value, 4), Baseline = signif(baseline, 4),
+              Deviation = signif(deviation, 4), Result = status,
+              Source = md_escape(coalesce(source_ref, ""))) |>
+    knitr::kable(format = "pipe", align = "lrrrrll")
+}
+
+# Detail is test-specific, so unnest whatever scalar columns exist into a
+# table and print list columns (sentences, urls) as bullets.
+detail_blocks <- function(tb) {
+  d <- tb |> select(season_year, is_episode, detail) |>
+    filter(map_lgl(detail, is.data.frame))
+  if (nrow(d) == 0L) return(invisible())
+  d <- unnest(d, detail)
+  list_cols <- names(d)[map_lgl(d, is.list)]
+  scalar <- d |> select(-all_of(list_cols), -is_episode) |>
+    mutate(across(where(is.double), ~ signif(.x, 4)),
+           across(where(is.character), md_escape))
+  if (ncol(scalar) > 1L) {
+    cat("\n**Detail by year**\n\n")
+    print(knitr::kable(scalar, format = "pipe"))
+  }
+  for (col in list_cols) {
+    cat("\n**", col, "**\n\n", sep = "")
+    for (i in seq_len(nrow(d))) {
+      items <- unlist(d[[col]][[i]], use.names = FALSE)
+      if (length(items) == 0L) next
+      label <- paste(d$season_year[i],
+                     if ("ticker" %in% names(d)) d$ticker[i] else NULL)
+      cat("- ", label, "\n", sep = "")
+      for (it in items) cat("    - ", md_escape(as.character(it)), "\n", sep = "")
+    }
+  }
+  cat("\n")
+}
+
+for (id in names(links)) {
+  l <- links[[id]]
+  cat("\n### ", md_escape(l$claim), "\n\n", sep = "")
+  cat(verdict_line(l), "\n\n", sep = "")
+  cat("- Conditional tally (decides the verdict): ", tally(l$conditional),
+      " evaluable years where the previous step held\n", sep = "")
+  cat("- End-to-end tally: ", tally(l$end_to_end),
+      " trigger episodes where this and every earlier link hit\n", sep = "")
+  cat(sprintf("- P(step | upstream): %s (80%% interval %s; 95%% interval %s)\n",
+              pct(l$conditional$mean), interval(l$conditional$lo80, l$conditional$hi80),
+              interval(l$conditional$lo95, l$conditional$hi95)))
+  cat(sprintf("- Base rate P(step | upstream did not hold): %s from %s (80%% interval %s)\n",
+              pct(l$base_rate$mean), tally(l$base_rate),
+              interval(l$base_rate$lo80, l$base_rate$hi80)))
+  cat(sprintf("- Lift over base rate: %+.0f points (80%% interval %+.0f to %+.0f)\n",
+              100 * l$lift$mean, 100 * l$lift$lo80, 100 * l$lift$hi80))
+  e <- l$effect
+  if (is.na(e$estimate)) {
+    cat("- Classical cross-check (Welch difference in deviations): not available with this few years\n")
+  } else {
+    cat(sprintf("- Classical cross-check (Welch difference in deviations, upstream held minus not): %.3g, 95%% CI %.3g to %.3g (n = %d vs %d)\n",
+                e$estimate, e$lo95, e$hi95, e$n1, e$n2))
+  }
+  cat("\n**Episode table** (all years; trigger episodes in bold)\n\n")
+  print(episode_table(l$table))
+  detail_blocks(l$table)
+  cat("\n**Parameters**\n\n")
+  for (nm in names(l$params)) {
+    cat("- ", md_escape(nm), ": ", md_escape(paste(unlist(l$params[[nm]]), collapse = ", ")), "\n", sep = "")
+  }
+  cat("- test: ", md_escape(l$test), "\n", sep = "")
+  src <- src_entries(l$table$source_ref)
+  cat("\n**Sources**\n\n")
+  if (length(src) == 0L) cat("- none recorded\n")
+  for (s in src) cat("- ", md_escape(s), "\n", sep = "")
+}
+```
+
+## Current episode
+
+```{r}
+#| results: asis
+cur_trigger <- res$episodes |> filter(season_year == current_year)
+trig_status <- if (nrow(cur_trigger) == 0L) "not in the trigger table" else
+  sprintf("%s%s", if (isTRUE(cur_trigger$is_episode)) "an episode" else "not an episode",
+          if (cur_trigger$status == "provisional") " (provisional: the DJF ONI is not yet published, so this may change)" else " (observed)")
+cat(sprintf("Season-year %d is %s.\n\n", current_year, trig_status))
+cur <- imap_dfr(links, function(l, id) {
+  row <- l$table |> filter(season_year == current_year)
+  tibble(Link = md_escape(l$claim),
+         Status = if (nrow(row) == 0L) "no row" else row$status,
+         Value = if (nrow(row) == 0L) NA_real_ else signif(row$value, 4))
+})
+print(knitr::kable(cur, format = "pipe"))
+```
+
+## Method notes
+
+```{r}
+#| results: asis
+p <- meta$params
+cat(sprintf("- **Prior:** Beta(%g, %g) for every link, i.e. no opinion before the data. Credible levels: %s.\n",
+            p$prior[1], p$prior[2], paste(pct(p$cred_levels), collapse = " and ")))
+cat(sprintf("- **Verdict rule:** held when hits are more than half of the evaluable years and there are at least %d of them; too few when fewer than %d; otherwise broke.\n",
+            p$min_evaluable, p$min_evaluable))
+cat("- **Unit:** one row per episode (season-year); multi-ticker links average the per-ticker deviations into one row per year.\n")
+cat("- **Hit rule:** each year is compared with the subject's own baseline, the mean of non-episode years excluding the year being evaluated.\n")
+cat("- **Missing data:** never counts as a miss. In the current season it is pending; in a past season it is not evaluable and left out of n.\n")
+cat("- **Chain probability:** the product of draws from each link's posterior, not of the point estimates.\n")
+cat("- **Classical cross-check:** Welch difference in deviations, upstream-held years vs the rest; a flag appears when it contradicts the verdict.\n")
+small <- imap_chr(links, function(l, id) {
+  sprintf("%s: %d evaluable year%s where the previous step held, against %d for the base rate",
+          md_escape(id), l$conditional$n, if (l$conditional$n == 1) "" else "s", l$base_rate$n)
+})
+cat("- **Small-sample caveat:** these are small counts, so the intervals are wide on purpose and a single year can flip a verdict. ",
+    paste(small, collapse = "; "), ".\n", sep = "")
+```
+
+## Run metadata
+
+```{r}
+#| results: asis
+cat("- Chain file: ", md_escape(as.character(meta$chain_file)), "\n", sep = "")
+cat("- ", meta$r_version, "\n", sep = "")
+cat("- Parameters used:\n")
+for (nm in names(meta$params)) {
+  cat("    - ", md_escape(nm), ": ", md_escape(paste(unlist(meta$params[[nm]]), collapse = ", ")), "\n", sep = "")
+}
+if (is.null(meta$package_versions)) {
+  cat("- Package versions: not recorded (no renv.lock found from the working directory)\n")
+} else {
+  cat("- Package versions (renv.lock):\n")
+  iwalk(meta$package_versions, function(v, nm) cat("    - ", md_escape(nm), " ", v, "\n", sep = ""))
+}
+```

@@ -1,0 +1,93 @@
+# Fakes mirror test-evaluate.R but carry a detail tibble with list columns, so
+# the report's generic detail rendering and Mermaid escaping are exercised.
+run_trigger <- function(params, years, ctx) tibble::tibble(
+  season_year = 2001:2008, peak_oni = 0,
+  is_episode = c(TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE),
+  status = c(rep("observed", 7), "provisional"))
+run_link <- function(hits) function(params, years, ctx) tibble::tibble(
+  season_year = 2001:2008, value = 0, baseline = 0,
+  deviation = ifelse(is.na(hits), NA_real_, ifelse(hits, 1, -1)), hit = hits,
+  source_ref = "cache/a.json; https://example.com/x",
+  detail = lapply(2001:2008, function(y) tibble::tibble(
+    ticker = "AAA", rate = 0.5,
+    sentences = list(c("Cold [sic] weather <b>hurt</b> sales.", "Second one.")),
+    urls = list("https://example.com/f"))))
+run_registry <- list(
+  t1 = run_link(c(TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, NA)),
+  t2 = run_link(c(TRUE, FALSE, NA, TRUE, FALSE, FALSE, TRUE, NA)))
+run_triggers <- list(fake_trig = run_trigger)
+
+run_fixture_chain <- function() {
+  path <- file.path(withr::local_tempdir(.local_envir = parent.frame()), "fake-chain.yml")
+  writeLines(c("id: fake-chain", "title: 'Fake \"quoted\" chain'",
+               "years:", "  from: 2001", "  to: 2008",
+               "trigger:", "  type: fake_trig", "links:",
+               "  - id: l1", "    claim: 'Cold [sic] winter (really) \"yes\"'",
+               "    test: t1", "    params:", "      expect: positive",
+               "  - id: l2", "    claim: Sales fall", "    test: t2",
+               "    params:", "      expect: positive"), path)
+  path
+}
+run_it <- function(root, render, now = NULL) {
+  local_mocked_bindings(wc_params = function() utils::modifyList(
+    wc_params_real(), list(output_root = root)))
+  run_chain(run_fixture_chain(), render = render,
+            ctx_overrides = list(current_season_year = 2008L,
+                                 cache_dir = withr::local_tempdir()),
+            registry = run_registry, triggers = run_triggers)
+}
+wc_params_real <- weatherchains:::wc_params
+
+test_that("two runs in the same second get separate directories", {
+  tmp <- withr::local_tempdir()
+  t0 <- as.POSIXct("2026-12-11 10:00:00", tz = "UTC")
+  a <- new_output_dir("x", root = tmp, now = t0)
+  b <- new_output_dir("x", root = tmp, now = t0)
+  expect_false(a == b)
+  expect_true(dir.exists(a) && dir.exists(b))
+  expect_match(b, "-2$")
+  expect_match(basename(a), "^[0-9]{8}-[0-9]{6}$")
+  expect_match(new_output_dir("x", root = tmp, now = t0), "-3$")
+})
+
+test_that("new_output_dir gives up after the attempt cap rather than looping", {
+  tmp <- withr::local_tempdir()
+  t0 <- as.POSIXct("2026-12-11 10:00:00", tz = "UTC")
+  for (i in seq_len(output_dir_max_attempts)) new_output_dir("x", root = tmp, now = t0)
+  expect_error(new_output_dir("x", root = tmp, now = t0), "output director")
+})
+
+test_that("render = FALSE writes results and the chain YAML copy only", {
+  root <- withr::local_tempdir()
+  dir <- run_it(root, render = FALSE)
+  expect_true(startsWith(normalizePath(dir), normalizePath(root)))
+  expect_setequal(list.files(dir), c("results.rds", "fake-chain.yml"))
+  res <- readRDS(file.path(dir, "results.rds"))
+  expect_named(res$links, c("l1", "l2"))
+  expect_equal(res$run_meta$current_season_year, 2008L)
+})
+
+test_that("a failed render errors with Quarto's message", {
+  skip_if(Sys.which("quarto") == "")
+  root <- withr::local_tempdir()
+  local_mocked_bindings(report_template = function() {
+    p <- withr::local_tempfile(fileext = ".qmd", .local_envir = globalenv())
+    writeLines(c("---", "title: x", "---", "```{r}", "stop('boom-marker')", "```"), p)
+    p
+  })
+  expect_error(run_it(root, render = TRUE), "boom-marker")
+})
+
+test_that("the rendered report has the diagram and chain probability", {
+  skip_if(Sys.which("quarto") == "")
+  root <- withr::local_tempdir()
+  dir <- run_it(root, render = TRUE)
+  html_path <- file.path(dir, "report.html")
+  expect_true(file.exists(html_path))
+  html <- paste(readLines(html_path, warn = FALSE), collapse = "\n")
+  expect_match(html, "flowchart LR", fixed = TRUE)
+  expect_match(html, "Chain probability", fixed = TRUE)
+  expect_match(html, "#quot;", fixed = TRUE)
+  expect_match(html, "Data vintage", fixed = TRUE)
+  expect_match(html, "Cold \\[sic\\] weather", fixed = FALSE)
+})
