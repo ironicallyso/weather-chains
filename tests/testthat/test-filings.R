@@ -149,8 +149,14 @@ test_that("EX-99 fallbacks: any EX-99, then primary doc; pre-2001 uses the .txt"
   w <- year_world(2016, 0, 1)
   k_acc <- "0000000123-16-000002"
   k_url <- function(n) paste0(archive_dir(k_acc), n)
+  texts <- w$texts
+  # Real-world naming: exhibit 99.1 listed after 99.2 and the primary doc.
+  names(texts)[2] <- k_url("x8kexhibit991.htm")
+  mock_filings(w$filings, texts, rlang::set_names(
+    list(c("main.htm", "x8kexhibit992.htm", "x8kexhibit991.htm")), k_acc))
+  expect_equal(test_filing_mentions(terms_params, 2016L, filings_ctx())$value, 5)
   # No EX-99.1 but an EX-99.2 -> that one.
-  texts <- w$texts; names(texts)[2] <- k_url("ex992.htm")
+  names(texts)[2] <- k_url("ex992.htm")
   mock_filings(w$filings, texts, rlang::set_names(list(c("main.htm", "ex992.htm")), k_acc))
   expect_equal(test_filing_mentions(terms_params, 2016L, filings_ctx())$value, 5)
   # No EX-99 at all -> the primary doc.

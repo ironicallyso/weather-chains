@@ -9,9 +9,10 @@ earnings_item <- "2.02"
 quarter_months <- 3L
 # Rate denominator: mentions per this many words, so rates are readable.
 words_per_rate <- 10000
-# The earnings press release is the exhibit 99.1 (or, failing that, any 99).
-ex99_1_regex <- "(?i)ex-?99[-_.]?0*1(?!\\d)"
-ex99_any_regex <- "(?i)ex-?99"
+# The earnings press release is the exhibit 99.1 (or, failing that, any 99);
+# file names vary by filer (ex991, ex-99_1, exhibit991).
+ex99_1_regex <- "(?i)ex(hibit)?-?99[-_.]?0*1(?!\\d)"
+ex99_any_regex <- "(?i)ex(hibit)?-?99"
 sentence_split_regex <- "(?<=[.!?])\\s+"
 whitespace_regex <- "\\s+"
 
