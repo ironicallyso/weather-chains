@@ -54,7 +54,9 @@ mermaid_escape <- function(x) {
 
 # source_ref may join several references with "; ", so split them for listing.
 src_entries <- function(refs) {
-  refs |> na.omit() |> str_split("; ") |> unlist() |> unique() |> sort()
+  # A multi-ticker join can leave a literal "NA" piece; it is not a source.
+  parts <- refs |> na.omit() |> str_split("; ") |> unlist() |> unique() |> sort()
+  parts[nzchar(parts) & parts != "NA"]
 }
 ```
 
@@ -78,7 +80,8 @@ iwalk(links, function(l, id) {
   entries <- src_entries(l$table$source_ref)
   urls <- l$table$detail |> keep(is.data.frame) |>
     map(~ .x[intersect(c("source_url", "urls"), names(.x))]) |>
-    unlist(use.names = FALSE) |> unique()
+    unlist(use.names = FALSE) |> as.character() |> unique()
+  urls <- urls[!is.na(urls) & nzchar(urls) & urls != "NA"]
   entries <- unique(c(entries, urls))
   if (length(entries) == 0L) cat("    - no source recorded\n")
   for (e in entries) cat("    - ", md_escape(e), "\n", sep = "")
@@ -90,8 +93,9 @@ cat("\n")
 
 ```{r}
 #| results: asis
-trigger_label <- sprintf("%s<br/>%d episodes", mermaid_escape(chain$trigger$type),
-                         sum(res$episodes$is_episode, na.rm = TRUE))
+n_episodes <- sum(res$episodes$is_episode, na.rm = TRUE)
+trigger_label <- sprintf("%s<br/>%d episode%s", mermaid_escape(chain$trigger$type),
+                         n_episodes, if (n_episodes == 1L) "" else "s")
 link_nodes <- imap_chr(links, function(l, id) {
   n <- l$conditional
   sprintf("  n%d[\"%s<br/>cond %d/%d\"]:::%s", match(id, names(links)),
@@ -157,8 +161,10 @@ detail_blocks <- function(tb) {
   d <- unnest(d, detail)
   list_cols <- names(d)[map_lgl(d, is.list)]
   scalar <- d |> select(-all_of(list_cols), -is_episode) |>
-    mutate(across(where(is.double), ~ signif(.x, 4)),
-           across(where(is.character), md_escape))
+    # Dates are doubles too; format them first so signif() never sees one.
+    mutate(across(where(~ inherits(.x, c("Date", "POSIXt"))), as.character),
+           across(where(is.double), ~ signif(.x, 4)),
+           across(where(is.character), ~ md_escape(coalesce(.x, ""))))
   if (ncol(scalar) > 1L) {
     cat("\n**Detail by year**\n\n")
     print(knitr::kable(scalar, format = "pipe"))

@@ -8,8 +8,10 @@ run_link <- function(hits) function(params, years, ctx) tibble::tibble(
   season_year = 2001:2008, value = 0, baseline = 0,
   deviation = ifelse(is.na(hits), NA_real_, ifelse(hits, 1, -1)), hit = hits,
   source_ref = "cache/a.json; https://example.com/x",
-  detail = lapply(2001:2008, function(y) tibble::tibble(
-    ticker = "AAA", rate = 0.5,
+  # 2002 has NULL detail; 2003 has NA text/url; every other year is full.
+  detail = lapply(2001:2008, function(y) if (y == 2002L) NULL else tibble::tibble(
+    ticker = "AAA", rate = 0.5, earnings_date = as.Date("2005-02-01"),
+    source_url = if (y == 2003L) NA_character_ else "https://example.com/d",
     sentences = list(c("Cold [sic] weather <b>hurt</b> sales.", "Second one.")),
     urls = list("https://example.com/f"))))
 run_registry <- list(
@@ -90,4 +92,6 @@ test_that("the rendered report has the diagram and chain probability", {
   expect_match(html, "#quot;", fixed = TRUE)
   expect_match(html, "Data vintage", fixed = TRUE)
   expect_match(html, "Cold \\[sic\\] weather", fixed = FALSE)
+  expect_match(html, "2005-02-01", fixed = TRUE)
+  expect_no_match(html, "<li>NA</li>", fixed = TRUE)
 })
