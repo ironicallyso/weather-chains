@@ -11,7 +11,7 @@ run_link <- function(hits) function(params, years, ctx) {
   # Reads one cached file, so the report's data-vintage table has a row.
   cache_fetch("oni", "table", function(dest) writeLines("x", dest), cache_dir = ctx$cache_dir)
   tibble::tibble(
-  season_year = 2001:2008, value = 0, baseline = 0,
+  season_year = 2001:2008, value = ifelse(is.na(hits), NA_real_, 0), baseline = 0,
   deviation = ifelse(is.na(hits), NA_real_, ifelse(hits, 1, -1)), hit = hits,
   source_ref = "cache/a.json; https://example.com/x",
   # 2002 has NULL detail; 2003 has NA text/url; every other year is full.
@@ -22,7 +22,9 @@ run_link <- function(hits) function(params, years, ctx) {
     urls = list("https://example.com/f"))))
 }
 run_registry <- list(
-  t1 = run_link(c(TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, NA)),
+  # Named as the real weather test so its method note and partial-season
+  # wording are exercised in the report.
+  weather_anomaly = run_link(c(TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, NA)),
   # 2006 is a non-episode year t2 cannot score: it goes in the collapsed block.
   t2 = run_link(c(TRUE, FALSE, NA, TRUE, FALSE, NA, TRUE, NA)))
 run_triggers <- list(fake_trig = run_trigger)
@@ -33,7 +35,7 @@ run_fixture_chain <- function() {
                "years:", "  from: 2001", "  to: 2008",
                "trigger:", "  type: fake_trig", "  params:", "    min_oni: 1.5", "links:",
                "  - id: l1", "    claim: 'Cold [sic] winter (really) \"yes\"'",
-               "    test: t1", "    params:", "      expect: positive",
+               "    test: weather_anomaly", "    params:", "      expect: positive",
                "  - id: l2", "    claim: Sales fall", "    test: t2",
                "    params:", "      expect: positive"), path)
   path
@@ -146,14 +148,14 @@ test_that("warnings during evaluation are kept in run_meta, re-emitted, and show
     wc_params_real(), list(output_root = root)))
   warn_link <- function(params, years, ctx) {
     warning("prices/XRT: fetch failed, using cached copy from 2026-01-01", call. = FALSE)
-    run_registry$t1(params, years, ctx)
+    run_registry$weather_anomaly(params, years, ctx)
   }
   render <- Sys.which("quarto") != ""
   expect_warning(
     dir <- run_chain(run_fixture_chain(), render = render,
                      ctx_overrides = list(current_season_year = 2008L,
                                           cache_dir = withr::local_tempdir()),
-                     registry = list(t1 = warn_link, t2 = run_registry$t2),
+                     registry = list(weather_anomaly = warn_link, t2 = run_registry$t2),
                      triggers = run_triggers),
     "using cached copy")
   res <- readRDS(file.path(dir, "results.rds"))
@@ -164,4 +166,22 @@ test_that("warnings during evaluation are kept in run_meta, re-emitted, and show
     expect_match(html, "Warnings during this run", fixed = TRUE)
     expect_match(html, "prices/XRT: fetch failed", fixed = TRUE)
   }
+})
+
+test_that("the current-episode panel shows what data is already in (I12)", {
+  skip_if(Sys.which("quarto") == "")
+  html <- rendered_html()
+  expect_match(html, "What.s in so far")
+  # 2008 is pending for both links: weather has no value yet (partial
+  # season); the other link has detail data to show.
+  expect_match(html, "partial season", fixed = TRUE)
+  expect_match(html, "rate 0.5; earnings_date 2005-02-01", fixed = TRUE)
+})
+
+test_that("each link states how it is scored (I5)", {
+  skip_if(Sys.which("quarto") == "")
+  html <- rendered_html()
+  expect_match(html, "How this link is scored:", fixed = TRUE)
+  expect_match(html, "fixed 1991-2020 regional normal", fixed = TRUE)
+  expect_no_match(html, "mean of non-episode years excluding the year being evaluated", fixed = TRUE)
 })

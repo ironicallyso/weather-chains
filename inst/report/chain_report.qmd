@@ -314,11 +314,39 @@ trig_status <- if (nrow(cur_trigger) == 0L) "not in the trigger table" else
   sprintf("%s%s", if (isTRUE(cur_trigger$is_episode)) "an episode" else "not an episode",
           if (cur_trigger$status == "provisional") " (provisional: the DJF ONI is not yet published, so this may change)" else " (observed)")
 cat(sprintf("Season-year %d is %s.\n\n", current_year, trig_status))
+# What data the season already has, even when it cannot be scored yet: the
+# non-missing numeric and date detail columns (numbers averaged over tickers).
+# A weather season is only computed once every month is in, so a missing value
+# there means a partial season.
+so_far_skip <- c("season_year", "is_episode", "ticker", "baseline")
+so_far <- function(l, row) {
+  if (nrow(row) == 0L) return(na_dash)
+  if (identical(l$test, "weather_anomaly") && is.na(row$value)) {
+    return("partial season (not every month observed yet)")
+  }
+  d <- row$detail[[1]]
+  if (!is.data.frame(d) || nrow(d) == 0L) return(if (is.na(row$value)) "nothing yet" else na_dash)
+  cols <- setdiff(names(d), so_far_skip)
+  parts <- map_chr(cols, function(col) {
+    x <- d[[col]]
+    x <- x[!is.na(x)]
+    if (length(x) == 0L) return(NA_character_)
+    if (inherits(x, c("Date", "POSIXt"))) return(paste(col, paste(unique(format(x)), collapse = ", ")))
+    if (is.numeric(x)) {
+      return(sprintf("%s %s%s", col, signif(mean(x), 3),
+                     if (length(x) > 1L) sprintf(" (mean of %d)", length(x)) else ""))
+    }
+    NA_character_
+  })
+  parts <- parts[!is.na(parts)]
+  if (length(parts) == 0L) "nothing yet" else md_escape(paste(parts, collapse = "; "))
+}
 cur <- imap_dfr(links, function(l, id) {
   row <- l$table |> filter(season_year == current_year)
   tibble(Link = md_escape(l$claim),
          Status = if (nrow(row) == 0L) "no row" else row$status,
-         Value = if (nrow(row) == 0L) NA_real_ else signif(row$value, 4))
+         Value = if (nrow(row) == 0L) NA_real_ else signif(row$value, 4),
+         `What's in so far` = so_far(l, row))
 })
 print(knitr::kable(cur, format = "pipe"))
 ```
