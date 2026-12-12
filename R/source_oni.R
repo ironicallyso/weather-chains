@@ -15,11 +15,14 @@ download_oni <- function(dest) {
   invisible(dest)
 }
 
+# The cache file name (key + fetch date) rides along so the trigger can cite
+# exactly which ONI vintage decided the episodes.
 parse_oni <- function(path) {
   readr::read_table(path, skip = 1, col_names = oni_columns,
                     col_types = readr::cols(season = "c", year = "i",
                                             total = "d", anom = "d")) |>
-    dplyr::select(season, year, anom)
+    dplyr::select(season, year, anom) |>
+    structure(source_file = basename(path))
 }
 
 fetch_oni <- function(refresh = FALSE, cache_dir = wc_params()$cache_dir) {

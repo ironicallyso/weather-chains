@@ -36,6 +36,11 @@ test_that("trigger flags episodes where target-season anom >= min_oni", {
   expect_equal(res$peak_oni[res$season_year == 2016], 2.5)
   # Peak for 2015 includes JJA 2014 .. DJF 2015 (not the later 1.8/2.4).
   expect_equal(res$peak_oni[res$season_year == 2015], 0.6)
+  # I6: the report's trigger table needs the deciding value and its source.
+  expect_named(res, c("season_year", "target_oni", "peak_oni", "is_episode",
+                      "status", "source_ref"))
+  expect_equal(res$target_oni[res$season_year == 2016], 2.5)
+  expect_equal(unique(res$source_ref), "oni/oni_sample.txt")
 })
 
 test_that("current year without target season is provisional via events CSV", {
@@ -47,6 +52,9 @@ test_that("current year without target season is provisional via events CSV", {
                               2017:2018, ctx)
   expect_equal(res$is_episode, c(FALSE, TRUE))
   expect_equal(res$status, c("observed", "provisional"))
+  # The provisional call cites the curated events file as well as the ONI.
+  expect_match(res$source_ref[2], "oni/oni_sample.txt; .*\\.csv \\(el_nino_strong, x\\)")
+  expect_true(is.na(res$target_oni[2]))
 })
 
 test_that("a non-strong CSV note makes the provisional year FALSE", {

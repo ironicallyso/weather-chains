@@ -35,6 +35,10 @@ verdict_strokes <- c(held = "#2e7d32", broke = "#c62828",
 verdict_words <- c(held = "held", broke = "broke", too_few = "too few years to judge",
                    pending = "pending (data not in yet)")
 
+# A non-episode year whose target-season ONI is within this of the threshold
+# is listed as a near miss: the episode set is sensitive to it.
+near_miss_margin <- 0.1
+
 pct <- function(x) sprintf("%.0f%%", 100 * x)
 interval <- function(lo, hi) sprintf("%s to %s", pct(lo), pct(hi))
 tally <- function(x) sprintf("%d/%d", x$hits, x$n)
@@ -135,6 +139,37 @@ cat(sprintf(paste0("Chain probability, P(final outcome | trigger) as the product
             pct(cp$mean), interval(cp$lo80, cp$hi80), interval(cp$lo95, cp$hi95),
             e2e_phrase(obs), if (obs$n > 0) pct(obs$hits / obs$n) else "n/a"))
 cat("*A big gap between the two means the effect isn't flowing only through this chain.*\n")
+```
+
+## Trigger
+
+```{r}
+#| results: asis
+tp <- chain$trigger$params
+cat("**Type:** `", chain$trigger$type, "`. **Parameters:** ",
+    paste(sprintf("%s = %s", names(tp), map_chr(tp, ~ paste(unlist(.x), collapse = ", "))),
+          collapse = "; "), "\n\n", sep = "")
+ep <- res$episodes
+# Triggers predating these columns (or test fakes) still render.
+for (col in c("target_oni", "source_ref")) if (!col %in% names(ep)) ep[[col]] <- NA
+ep_rows <- ep |> filter(is_episode %in% TRUE)
+cat("**Episode years** (", nrow(ep_rows), "):\n\n", sep = "")
+ep_rows |>
+  transmute(`Season-year` = season_year, `Target-season ONI` = target_oni,
+            `Peak ONI` = peak_oni, Status = status) |>
+  knitr::kable(format = "pipe") |> print()
+threshold <- tp$min_oni
+if (!is.null(threshold)) {
+  near <- ep |> filter(!(is_episode %in% TRUE), !is.na(target_oni),
+                       target_oni >= threshold - near_miss_margin, target_oni < threshold)
+  cat("\n**Near misses** (target-season ONI within ", near_miss_margin, " of ", threshold,
+      "): ", if (nrow(near) == 0L) "none" else
+        paste(sprintf("%d (%.1f)", near$season_year, near$target_oni), collapse = ", "),
+      "\n\n", sep = "")
+}
+oni_src <- src_entries(ep$source_ref)
+cat("**Source:** ", if (length(oni_src) == 0L) "not recorded" else
+      paste(md_escape(oni_src), collapse = "; "), "\n", sep = "")
 ```
 
 ## Links

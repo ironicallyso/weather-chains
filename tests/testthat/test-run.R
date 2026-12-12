@@ -1,9 +1,12 @@
 # Fakes mirror test-evaluate.R but carry a detail tibble with list columns, so
 # the report's generic detail rendering and Mermaid escaping are exercised.
 run_trigger <- function(params, years, ctx) tibble::tibble(
-  season_year = 2001:2008, peak_oni = 0,
+  season_year = 2001:2008,
+  # 2004 (1.42) is a near miss of the 1.5 threshold; 2005 (1.2) is not.
+  target_oni = c(1.6, 1.7, 1.8, 1.42, 1.2, 0, 2.1, NA), peak_oni = 0,
   is_episode = c(TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE),
-  status = c(rep("observed", 7), "provisional"))
+  status = c(rep("observed", 7), "provisional"),
+  source_ref = "oni/table__2026-01-01.txt")
 run_link <- function(hits) function(params, years, ctx) tibble::tibble(
   season_year = 2001:2008, value = 0, baseline = 0,
   deviation = ifelse(is.na(hits), NA_real_, ifelse(hits, 1, -1)), hit = hits,
@@ -23,7 +26,7 @@ run_fixture_chain <- function() {
   path <- file.path(withr::local_tempdir(.local_envir = parent.frame()), "fake-chain.yml")
   writeLines(c("id: fake-chain", "title: 'Fake \"quoted\" chain'",
                "years:", "  from: 2001", "  to: 2008",
-               "trigger:", "  type: fake_trig", "links:",
+               "trigger:", "  type: fake_trig", "  params:", "    min_oni: 1.5", "links:",
                "  - id: l1", "    claim: 'Cold [sic] winter (really) \"yes\"'",
                "    test: t1", "    params:", "      expect: positive",
                "  - id: l2", "    claim: Sales fall", "    test: t2",
@@ -94,4 +97,27 @@ test_that("the rendered report has the diagram and chain probability", {
   expect_match(html, "Cold \\[sic\\] weather", fixed = FALSE)
   expect_match(html, "2005-02-01", fixed = TRUE)
   expect_no_match(html, "<li>NA</li>", fixed = TRUE)
+})
+
+# One render shared by the report-content tests below (rendering is slow).
+rendered_html <- local({
+  html <- NULL
+  function() {
+    if (is.null(html)) {
+      root <- withr::local_tempdir(.local_envir = globalenv())
+      dir <- run_it(root, render = TRUE)
+      html <<- paste(readLines(file.path(dir, "report.html"), warn = FALSE), collapse = "\n")
+    }
+    html
+  }
+})
+
+test_that("the report has a Trigger section with episodes, near misses and the ONI file (I6)", {
+  skip_if(Sys.which("quarto") == "")
+  html <- rendered_html()
+  expect_match(html, "id=\"trigger\"")
+  expect_match(html, "Near misses", fixed = TRUE)
+  expect_match(html, "2004 (1.4)", fixed = TRUE)
+  expect_no_match(html, "2005 (1.2)", fixed = TRUE)
+  expect_match(html, "oni/table__2026-01-01.txt", fixed = TRUE)
 })
