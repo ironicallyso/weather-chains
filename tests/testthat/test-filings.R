@@ -294,3 +294,17 @@ test_that("a 10-QT transition report covering Jan-Mar is the winter quarter (C1)
   expect_equal(q$end, as.Date("2018-03-31"))
   expect_equal(pick_periodic_filing(quarter_candidates(f), q$end)$form, "10-QT")
 })
+
+test_that("a refresh run still reads the filing index from cache (I10)", {
+  w <- year_world(2016, 1, 1)
+  mock_filings(w$filings, w$texts, w$index)
+  seen <- new.env()
+  local_mocked_bindings(sec_get_json = function(url, source, key, refresh = FALSE, ...) {
+    seen$refresh <- c(seen$refresh, refresh)
+    list(directory = list(item = list(list(name = "ex991.htm", type = "text.gif"))))
+  })
+  ctx <- filings_ctx()
+  ctx$refresh <- TRUE
+  test_filing_mentions(terms_params, 2016L, ctx)
+  expect_identical(seen$refresh, FALSE)
+})

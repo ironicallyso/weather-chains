@@ -129,9 +129,11 @@ filing_text_key <- function(url) {
   gsub(sec_unsafe_key_chars, "-", paste(parts[n - 1], parts[n], sep = "-"))
 }
 
-fetch_filing_text <- function(url, refresh = FALSE,
-                              cache_dir = wc_params()$cache_dir) {
-  sec_cached(url, "sec_text", filing_text_key(url), "html", refresh, cache_dir) |>
+# Archive documents never change once filed, so a cached copy is always
+# reused, even on refresh = TRUE: re-downloading hundreds of filings would
+# only spend the SEC rate limit. (The filing index JSON is treated the same.)
+fetch_filing_text <- function(url, cache_dir = wc_params()$cache_dir) {
+  sec_cached(url, "sec_text", filing_text_key(url), "html", refresh = FALSE, cache_dir) |>
     rvest::read_html() |>
     rvest::html_text2()
 }

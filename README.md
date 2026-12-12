@@ -7,7 +7,9 @@ subject's episodes (season-years) show the predicted deviation, with Beta(1, 1)
 credible intervals.
 
 Data is free and public: NOAA CPC ONI, NOAA nClimDiv, SEC EDGAR, and daily
-prices from Yahoo or Stooq.
+prices from Yahoo or Stooq. Stooq currently answers scripted requests with a
+bot-check page, so when Yahoo fails the cached price file is what is used (with
+a warning, shown at the top of the report).
 
 ## Setup
 
@@ -53,9 +55,17 @@ overwritten, so you can compare runs after changing an assumption.
 ### Picking up new data
 
 Caches keep the newest copy at any age and are not refreshed on their own.
-Use `run_chain(path, refresh = TRUE)` to re-download everything (for example
-after a new ONI month or a new filing is published). If a source is down or
-rate-limited, the cached copy is used with a warning.
+`run_chain(path, refresh = TRUE)` re-fetches the sources that change: the ONI
+table, nClimDiv temperatures, SEC submissions (filing lists) and XBRL company
+facts, and daily prices. Filing documents and filing indexes under the SEC
+archive never change once filed, so they are cached permanently and never
+re-downloaded.
+
+Run with `refresh = TRUE` after new data is published (a new ONI month, a new
+quarterly filing). Without it, the current episode stays pending and recent
+price windows stay empty, because the cached copies predate them. If a source
+is down or rate-limited, the cached copy is used with a warning, and the
+warning is listed at the top of the report.
 
 ### Write a new chain
 

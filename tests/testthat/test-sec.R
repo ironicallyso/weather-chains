@@ -133,3 +133,19 @@ test_that("an Oct-Dec quarter alone is not the winter quarter (C1)", {
   q <- tibble::tibble(start = as.Date("2017-11-01"), end = as.Date("2018-01-31"))
   expect_equal(nrow(winter_quarter(q, 2018)), 1L)
 })
+
+test_that("filing texts are immutable: a cached copy is reused, never re-fetched (I10)", {
+  dir <- withr::local_tempdir()
+  withr::local_envvar(WC_SEC_USER_AGENT = "ua")
+  url <- "https://www.sec.gov/Archives/edgar/data/1/000000000124000001/doc.htm"
+  calls <- 0
+  local_mocked_bindings(sec_http_get = function(url, dest, ua) {
+    calls <<- calls + 1
+    writeLines("<p>filed text</p>", dest)
+  })
+  expect_equal(fetch_filing_text(url, cache_dir = dir), "filed text")
+  expect_equal(fetch_filing_text(url, cache_dir = dir), "filed text")
+  expect_equal(calls, 1)
+  # There is no refresh switch to pass.
+  expect_false("refresh" %in% names(formals(fetch_filing_text)))
+})

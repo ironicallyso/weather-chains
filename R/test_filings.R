@@ -73,8 +73,9 @@ filing_doc_url <- function(row, cik) {
 earnings_doc_url <- function(row, cik, ctx) {
   if (is.na(row$primary_doc)) return(filing_doc_url(row, cik))
   dir <- filing_dir_url(cik, row$accession)
+  # An archive index is immutable like the documents: always reuse the cache.
   index <- sec_get_json(paste0(dir, "index.json"), "sec_index", row$accession,
-                        refresh = ctx$refresh, cache_dir = ctx$cache_dir)
+                        refresh = FALSE, cache_dir = ctx$cache_dir)
   names <- purrr::map_chr(index$directory$item, \(i) i$name %||% NA_character_)
   types <- purrr::map_chr(index$directory$item, \(i) i$type %||% NA_character_)
   matches <- function(regex) names[stringr::str_detect(names, regex) |
@@ -129,8 +130,7 @@ ticker_mentions <- function(ticker, years, regex, ctx) {
     k <- ev$k
     urls <- c(filing_doc_url(periodic, cik),
               if (nrow(k) > 0L) earnings_doc_url(k[1, ], cik, ctx))
-    texts <- purrr::map_chr(urls, \(u) fetch_filing_text(u, refresh = ctx$refresh,
-                                                        cache_dir = ctx$cache_dir))
+    texts <- purrr::map_chr(urls, \(u) fetch_filing_text(u, cache_dir = ctx$cache_dir))
     c(list(season_year = as.integer(y), urls = urls), score_docs(texts, regex))
   }) |> purrr::compact()
   if (length(scored) == 0L) return(NULL)

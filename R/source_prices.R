@@ -1,6 +1,11 @@
 # Daily adjusted closing prices. Yahoo is tried first because it carries
 # split/dividend-adjusted closes; Stooq is the keyless fallback when Yahoo is
 # down or rate-limited (Review Focus 1), so a run never silently has no prices.
+#
+# As of 2026-12 Stooq answers scripted requests with a JavaScript bot-check
+# page, not a CSV, so the fallback fails (the header check below catches it)
+# and the cached copy is the effective fallback. The path is kept so it works
+# again if Stooq lifts the check; the check is deliberately not worked around.
 
 stooq_url_template <- "https://stooq.com/q/d/l/?s=%s.us&i=d"
 # Generic agent string: Stooq needs none, and nothing identifying is sent.
