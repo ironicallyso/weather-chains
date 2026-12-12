@@ -7,7 +7,10 @@ run_trigger <- function(params, years, ctx) tibble::tibble(
   is_episode = c(TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE),
   status = c(rep("observed", 7), "provisional"),
   source_ref = "oni/table__2026-01-01.txt")
-run_link <- function(hits) function(params, years, ctx) tibble::tibble(
+run_link <- function(hits) function(params, years, ctx) {
+  # Reads one cached file, so the report's data-vintage table has a row.
+  cache_fetch("oni", "table", function(dest) writeLines("x", dest), cache_dir = ctx$cache_dir)
+  tibble::tibble(
   season_year = 2001:2008, value = 0, baseline = 0,
   deviation = ifelse(is.na(hits), NA_real_, ifelse(hits, 1, -1)), hit = hits,
   source_ref = "cache/a.json; https://example.com/x",
@@ -17,9 +20,11 @@ run_link <- function(hits) function(params, years, ctx) tibble::tibble(
     source_url = if (y == 2003L) NA_character_ else "https://example.com/d",
     sentences = list(c("Cold [sic] weather <b>hurt</b> sales.", "Second one.")),
     urls = list("https://example.com/f"))))
+}
 run_registry <- list(
   t1 = run_link(c(TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, NA)),
-  t2 = run_link(c(TRUE, FALSE, NA, TRUE, FALSE, FALSE, TRUE, NA)))
+  # 2006 is a non-episode year t2 cannot score: it goes in the collapsed block.
+  t2 = run_link(c(TRUE, FALSE, NA, TRUE, FALSE, NA, TRUE, NA)))
 run_triggers <- list(fake_trig = run_trigger)
 
 run_fixture_chain <- function() {
@@ -120,4 +125,17 @@ test_that("the report has a Trigger section with episodes, near misses and the O
   expect_match(html, "2004 (1.4)", fixed = TRUE)
   expect_no_match(html, "2005 (1.2)", fixed = TRUE)
   expect_match(html, "oni/table__2026-01-01.txt", fixed = TRUE)
+})
+
+test_that("the report reads cleanly: vintage table, collapsed extras, dashes, chain title (I7)", {
+  skip_if(Sys.which("quarto") == "")
+  html <- rendered_html()
+  # Quarto curls the quotes; the title text is the chain's, not a fixed one.
+  expect_match(html, "<title>Fake .quoted. chain</title>")
+  expect_match(html, "<summary>\\s*Other years \\(1, not scored\\)")
+  expect_match(html, "<summary>\\s*Sources \\(")
+  expect_match(html, "<td[^>]*>NOAA CPC ONI</td>")
+  expect_match(html, "table__[0-9-]+\\.txt")
+  expect_no_match(html, "<td[^>]*>NA</td>")
+  expect_match(html, "–", fixed = TRUE)
 })

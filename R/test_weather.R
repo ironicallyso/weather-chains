@@ -60,7 +60,7 @@ test_weather_anomaly <- function(params, years, ctx) {
   threshold <- params$threshold %||% weather_default_threshold
 
   tavg <- fetch_climdiv_tavg(refresh = ctx$refresh, cache_dir = ctx$cache_dir)
-  source_ref <- attr(tavg, "source_file") %||% NA_character_
+  source_ref <- climdiv_source_ref(tavg)
 
   # Every state x season-year is listed so a state with no rows at all shows
   # up as NA rather than being silently dropped from the average.

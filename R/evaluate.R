@@ -198,6 +198,17 @@ advance_e2e_state <- function(state, status) {
   )
 }
 
+# The cache files this run read, with NOAA's release stamp where one is known.
+data_vintage <- function() {
+  files <- cache_log_files()
+  is_climdiv <- files$source == climdiv_source &
+    startsWith(files$file, paste0(climdiv_cache_key, cache_sep))
+  files$release <- NA_character_
+  files$release[is_climdiv] <- vapply(files$path[is_climdiv], climdiv_release_stamp,
+                                      character(1), USE.NAMES = FALSE)
+  files[, c("source", "file", "fetch_date", "release")]
+}
+
 run_metadata <- function(chain, current_season_year) {
   lock <- if (file.exists(lockfile_path) && requireNamespace("renv", quietly = TRUE)) {
     packages <- renv::lockfile_read(lockfile_path)$Packages
@@ -207,6 +218,7 @@ run_metadata <- function(chain, current_season_year) {
   }
   list(
     time = Sys.time(),
+    data_vintage = data_vintage(),
     # The report's current-episode panel needs the season the run treated as now.
     current_season_year = current_season_year,
     params = wc_params(),
@@ -220,6 +232,8 @@ evaluate_chain <- function(chain, ctx_overrides = list(),
                            registry = wc_test_registry(),
                            triggers = wc_trigger_registry()) {
   ctx <- build_ctx(ctx_overrides)
+  # The data-vintage table lists only what this run read.
+  cache_log_reset()
   last_year <- if (is.na(chain$years$to)) ctx$current_season_year else chain$years$to
   years <- seq.int(chain$years$from, last_year)
 

@@ -8,6 +8,9 @@ output_dir_max_attempts <- 100L
 report_template_name <- "chain_report.qmd"
 report_output_name <- "report.html"
 results_file_name <- "results.rds"
+# The report's title is the chain's own, passed as a metadata file so any
+# characters in it survive without shell or YAML quoting.
+report_meta_file_name <- "report-meta.yml"
 
 # dir.create() is the existence test and the creation in one step: it returns
 # FALSE if the directory was already there, so two racing runs cannot both
@@ -33,14 +36,16 @@ report_template <- function() {
   path
 }
 
-render_report <- function(dir) {
+render_report <- function(dir, title) {
   if (Sys.which("quarto") == "") stop("quarto is not on the PATH", call. = FALSE)
+  yaml::write_yaml(list(title = title), file.path(dir, report_meta_file_name))
   # Rendering inside the run dir keeps Quarto's scratch files out of the
   # project and makes the report's relative paths self-contained.
   # system2 warns on a non-zero exit; the status is handled explicitly below.
   out <- suppressWarnings(withr::with_dir(dir, system2(
     "quarto",
     c("render", report_template_name, "--output", report_output_name,
+      "--metadata-file", report_meta_file_name,
       "-P", paste0("results:", results_file_name)),
     stdout = TRUE, stderr = TRUE)))
   status <- attr(out, "status") %||% 0L
@@ -66,7 +71,7 @@ run_chain <- function(path, refresh = FALSE, render = TRUE, ...) {
   file.copy(path, file.path(dir, basename(path)))
   if (render) {
     file.copy(report_template(), file.path(dir, report_template_name))
-    render_report(dir)
+    render_report(dir, chain$title)
   }
   dir
 }

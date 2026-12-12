@@ -163,3 +163,20 @@ test_that("every registered test has a method note, carried on its link (I5)", {
   # A test with no note (the fakes here) gets NA, never another test's note.
   expect_true(is.na(run_fake()$links$l1$method_note))
 })
+
+test_that("run_meta lists the cache files this run read (I7)", {
+  reg <- list(t1 = function(params, years, ctx) {
+    cache_fetch("oni", "table", function(dest) writeLines("x", dest), cache_dir = ctx$cache_dir)
+    fake_link(link1_hits)(params, years, ctx)
+  })
+  dir <- withr::local_tempdir()
+  # A file read by an earlier run must not leak into this run's table.
+  cache_log_add(file.path(dir, "old", "stale__2020-01-01.txt"))
+  res <- evaluate_chain(make_chain("t1"), list(current_season_year = 2008L, cache_dir = dir),
+                        registry = reg, triggers = fake_triggers)
+  v <- res$run_meta$data_vintage
+  expect_named(v, c("source", "file", "fetch_date", "release"))
+  expect_equal(v$source, "oni")
+  expect_match(v$file, "^table__")
+  expect_true(is.na(v$release))
+})

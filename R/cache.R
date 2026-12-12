@@ -14,6 +14,26 @@ cache_tmp_prefix <- ".partial-"
 # Wrapped so tests can mock the date and create an "older" file deterministically.
 cache_today <- function() Sys.Date()
 
+# Every file cache_fetch hands out during a run, so the report can list the
+# exact vintage of each source. An environment because the namespace's own
+# bindings are locked once the package loads.
+cache_log_env <- new.env(parent = emptyenv())
+cache_log_reset <- function() assign("paths", character(), envir = cache_log_env)
+cache_log_add <- function(path) {
+  assign("paths", unique(c(cache_log_env$paths, path)), envir = cache_log_env)
+  path
+}
+# One row per file: its source folder, file name, and the fetch date from the
+# key__YYYY-MM-DD stamp.
+cache_log_files <- function() {
+  paths <- cache_log_env$paths %||% character()
+  file <- basename(paths)
+  stamp <- sub(paste0("^.*", cache_sep, "(.*)\\.[^.]+$"), "\\1", file)
+  tibble::tibble(source = basename(dirname(paths)), file = file,
+                 fetch_date = as.Date(stamp, format = cache_date_format),
+                 path = paths)
+}
+
 # Returns list(path, date) for the newest valid file for key, or NULL. Matching
 # is done with exact prefix/suffix checks rather than a regex, so a key with
 # regex metacharacters needs no escaping.
@@ -43,7 +63,7 @@ cache_fetch <- function(source, key, fetch_fn, ext = "txt", refresh = FALSE,
   dir.create(dir, recursive = TRUE, showWarnings = FALSE)
 
   cached <- cache_newest(dir, key, ext)
-  if (!refresh && !is.null(cached)) return(cached$path)
+  if (!refresh && !is.null(cached)) return(cache_log_add(cached$path))
 
   tmp <- tempfile(pattern = cache_tmp_prefix, tmpdir = dir,
                   fileext = paste0(".", ext))
@@ -63,7 +83,7 @@ cache_fetch <- function(source, key, fetch_fn, ext = "txt", refresh = FALSE,
       stop(sprintf("%s/%s: could not move download into the cache", source, key),
            call. = FALSE)
     }
-    return(dated)
+    return(cache_log_add(dated))
   }
 
   # A stale copy is better than nothing for a rate-limited or offline source,
@@ -74,5 +94,5 @@ cache_fetch <- function(source, key, fetch_fn, ext = "txt", refresh = FALSE,
   }
   warning(sprintf("%s/%s: fetch failed, using cached copy from %s",
                   source, key, cached$date), call. = FALSE)
-  cached$path
+  cache_log_add(cached$path)
 }

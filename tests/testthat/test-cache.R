@@ -74,3 +74,20 @@ test_that("keys sharing a prefix do not match each other", {
     "oni/table"
   )
 })
+
+test_that("cache_fetch logs every file it hands out, with the fetch date (I7)", {
+  dir <- withr::local_tempdir()
+  cache_log_reset()
+  local_mocked_bindings(cache_today = function() as.Date("2026-12-01"))
+  a <- cache_fetch("oni", "table", function(dest) writeLines("x", dest), cache_dir = dir)
+  cache_fetch("oni", "table", function(dest) stop("not called"), cache_dir = dir)
+  b <- cache_fetch("sec", "CIK1", function(dest) writeLines("y", dest), ext = "json",
+                   cache_dir = dir)
+  log <- cache_log_files()
+  expect_equal(log$path, c(a, b))
+  expect_equal(log$source, c("oni", "sec"))
+  expect_equal(log$file, c("table__2026-12-01.txt", "CIK1__2026-12-01.json"))
+  expect_equal(log$fetch_date, as.Date(c("2026-12-01", "2026-12-01")))
+  cache_log_reset()
+  expect_equal(nrow(cache_log_files()), 0L)
+})

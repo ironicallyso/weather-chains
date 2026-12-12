@@ -87,7 +87,8 @@ ticker_returns <- function(ticker, years, params, forecast_dates, forecast_sourc
         earnings_date = as.Date(NA), forecast_date = fc_date,
         benchmark_earnings = NA_character_, benchmark_forecast = fc$benchmark,
         var_earnings = NA_real_,
-        source_ref = sprintf("%s advisory %s", ticker, advisory_ref(forecast_sources, y, fc_date))))
+        # One advisory per season, so no ticker prefix: the year's refs dedupe.
+        source_ref = sprintf("CPC advisory %s", advisory_ref(forecast_sources, y, fc_date))))
     }
     earn_date <- k$filing_date[1]
     earn <- window_ar_with_benchmark(prices, benchmarks, earn_date,
@@ -120,7 +121,7 @@ summarise_year <- function(rows, expect) {
                    "benchmark_forecast")
   tibble::tibble(season_year = rows$season_year[1], value = value, baseline = ar_baseline,
                  deviation = value - ar_baseline, hit = hit,
-                 source_ref = paste(rows$source_ref, collapse = "; "),
+                 source_ref = paste(unique(rows$source_ref), collapse = "; "),
                  detail = list(rows[, detail_cols]))
 }
 

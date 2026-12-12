@@ -112,7 +112,28 @@ test_that("detail holds per-state values, and states are not double counted", {
 test_that("source_ref names the source file", {
   mock_climdiv()
   res <- test_weather_anomaly(weather_params(), 2004L, weather_ctx())
-  expect_equal(res$source_ref, "climdiv_sample.txt")
+  expect_equal(res$source_ref, "climdiv/climdiv_sample.txt")
+})
+
+test_that("the NOAA release stamp is recorded beside the cache file and cited (I7)", {
+  dir <- withr::local_tempdir()
+  listing <- "<a>climdiv-tmpcst-v1.0.0-20261207</a>"
+  local_mocked_bindings(cache_today = function() as.Date("2026-12-11"))
+  local_mocked_bindings(
+    req_perform = function(req, path = NULL, ...) {
+      if (is.null(path)) structure(list(body = listing), class = "fake_resp")
+      else file.copy(fixture, path, overwrite = TRUE)
+    },
+    resp_body_string = function(resp, ...) resp$body,
+    .package = "httr2")
+  tavg <- fetch_climdiv_tavg(cache_dir = dir)
+  expect_true(file.exists(file.path(dir, "climdiv", "tmpcst-release__2026-12-11.txt")))
+  expect_equal(attr(tavg, "release"), "20261207")
+  expect_equal(climdiv_source_ref(tavg),
+               "climdiv/tmpcst__2026-12-11.txt (NOAA release 20261207)")
+  # A cache file without a sidecar has no known release, and says nothing.
+  unlink(file.path(dir, "climdiv", "tmpcst-release__2026-12-11.txt"))
+  expect_true(is.na(climdiv_release_stamp(file.path(dir, "climdiv", "tmpcst__2026-12-11.txt"))))
 })
 
 test_that("unknown region errors with its name", {

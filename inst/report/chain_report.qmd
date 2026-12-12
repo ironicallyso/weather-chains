@@ -1,5 +1,5 @@
 ---
-title: "Weather chain report"
+# The title comes from the chain file (run_chain passes it as metadata).
 format:
   html:
     embed-resources: true
@@ -20,6 +20,10 @@ library(dplyr)
 library(purrr)
 library(stringr)
 library(tidyr)
+
+# Missing values read as a dash, not "NA".
+options(knitr.kable.NA = "–")
+na_dash <- "–"
 
 res <- readRDS(params$results)
 chain <- res$chain
@@ -82,22 +86,34 @@ cat("**Years covered:** ", min(links[[1]]$table$season_year), " to ",
 
 ## Data vintage
 
-Run at `r format(meta$time, "%Y-%m-%d %H:%M:%S %Z")`. Each link read from these cached files and URLs:
-
 ```{r}
 #| results: asis
-iwalk(links, function(l, id) {
-  cat("- **", md_escape(id), "**\n", sep = "")
-  entries <- src_entries(l$table$source_ref)
-  urls <- l$table$detail |> keep(is.data.frame) |>
-    map(~ .x[intersect(c("source_url", "urls"), names(.x))]) |>
-    unlist(use.names = FALSE) |> as.character() |> unique()
-  urls <- urls[!is.na(urls) & nzchar(urls) & urls != "NA"]
-  entries <- unique(c(entries, urls))
-  if (length(entries) == 0L) cat("    - no source recorded\n")
-  for (e in entries) cat("    - ", md_escape(e), "\n", sep = "")
-})
-cat("\n")
+# One row per source: which cached file(s) this run read, when each was
+# fetched (the __YYYY-MM-DD stamp), and the publisher's release where known.
+source_labels <- c(oni = "NOAA CPC ONI", climdiv = "NOAA nClimDiv temperature",
+                   sec = "SEC submissions and XBRL facts", sec_index = "SEC filing indexes",
+                   sec_text = "SEC filing documents", prices = "Daily prices")
+dates_label <- function(d) {
+  d <- d[!is.na(d)]
+  if (length(d) == 0L) na_dash
+  else if (min(d) == max(d)) format(min(d)) else paste(format(min(d)), "to", format(max(d)))
+}
+vint <- meta$data_vintage
+if (is.null(vint) || nrow(vint) == 0L) {
+  cat("No cached files were recorded for this run.\n")
+} else {
+  vint |>
+    mutate(order = match(source, names(source_labels))) |>
+    summarise(`Cache file` = if (n() <= 6L) paste(file, collapse = ", ") else sprintf("%d files", n()),
+              `Fetched` = dates_label(fetch_date),
+              Release = if (all(is.na(release))) na_dash else paste(unique(na.omit(release)), collapse = ", "),
+              order = first(order), .by = source) |>
+    arrange(order, source) |>
+    transmute(Source = coalesce(unname(source_labels[source]), source),
+              `Cache file` = md_escape(`Cache file`), Fetched, Release) |>
+    knitr::kable(format = "pipe") |> print()
+}
+cat("\nEvery source a link used is listed under that link.\n")
 ```
 
 ## The chain
@@ -183,6 +199,8 @@ verdict_line <- function(l) {
   sprintf("**Verdict: %s.**%s", verdict_words[[l$verdict]], flag)
 }
 
+# Episode years and scored years are the story; the rest (non-episode
+# years nobody could score) are kept in a collapsed block.
 episode_table <- function(tb) {
   tb |>
     transmute(`Season-year` = if_else(is_episode, paste0("**", season_year, "**"),
@@ -190,8 +208,18 @@ episode_table <- function(tb) {
               `Upstream held` = if_else(upstream_held, "yes", "no"),
               Value = signif(value, 4), Baseline = signif(baseline, 4),
               Deviation = signif(deviation, 4), Result = status,
-              Source = md_escape(coalesce(source_ref, ""))) |>
+              Source = md_escape(coalesce(source_ref, na_dash))) |>
     knitr::kable(format = "pipe", align = "lrrrrll")
+}
+print_episode_tables <- function(tb) {
+  main <- tb$is_episode %in% TRUE | tb$status %in% c("hit", "miss")
+  cat("\n**Episode table** (trigger episodes in bold, plus every scored year)\n\n")
+  print(episode_table(tb[main, ]))
+  if (any(!main)) {
+    cat("\n<details><summary>Other years (", sum(!main), ", not scored)</summary>\n\n", sep = "")
+    print(episode_table(tb[!main, ]))
+    cat("\n</details>\n\n")
+  }
 }
 
 # Detail is test-specific, so unnest whatever scalar columns exist into a
@@ -206,7 +234,7 @@ detail_blocks <- function(tb) {
     # Dates are doubles too; format them first so signif() never sees one.
     mutate(across(where(~ inherits(.x, c("Date", "POSIXt"))), as.character),
            across(where(is.double), ~ signif(.x, 4)),
-           across(where(is.character), ~ md_escape(coalesce(.x, ""))))
+           across(where(is.character), ~ md_escape(coalesce(.x, na_dash))))
   if (ncol(scalar) > 1L) {
     cat("\n**Detail by year**\n\n")
     print(knitr::kable(scalar, format = "pipe"))
@@ -256,8 +284,7 @@ for (id in names(links)) {
     cat(sprintf("- Classical cross-check (Welch difference in deviations, upstream held minus not): %.3g, 95%% CI %.3g to %.3g (n = %d vs %d)\n",
                 e$estimate, e$lo95, e$hi95, e$n1, e$n2))
   }
-  cat("\n**Episode table** (all years; trigger episodes in bold)\n\n")
-  print(episode_table(l$table))
+  print_episode_tables(l$table)
   detail_blocks(l$table)
   cat("\n**Parameters**\n\n")
   for (nm in names(l$params)) {
@@ -265,9 +292,10 @@ for (id in names(links)) {
   }
   cat("- test: ", md_escape(l$test), "\n", sep = "")
   src <- src_entries(l$table$source_ref)
-  cat("\n**Sources**\n\n")
+  cat("\n<details><summary>Sources (", length(src), ")</summary>\n\n", sep = "")
   if (length(src) == 0L) cat("- none recorded\n")
   for (s in src) cat("- ", md_escape(s), "\n", sep = "")
+  cat("\n</details>\n\n")
 }
 ```
 

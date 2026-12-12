@@ -131,6 +131,14 @@ test_that("a year with a forecast but no earnings yet emits a forecast-only row"
   expect_true(is.na(d$ar_earnings))
   expect_true(is.na(d$earnings_date))
   expect_match(res$source_ref[2], "https://cpc.test/adv", fixed = TRUE)
+  # I7: with several tickers the advisory is cited once, not once per ticker.
+  mock_returns(ticker_series(extra = tibble::tibble(date = as.Date(advisory_2018),
+                                                    size = forecast_drop)),
+               others = list(U = ticker_series(extra = tibble::tibble(
+                 date = as.Date(advisory_2018), size = forecast_drop))))
+  multi <- test_abnormal_return(utils::modifyList(returns_params, list(tickers = c("T", "U"))),
+                                2018L, ctx)
+  expect_equal(multi$source_ref, "CPC advisory https://cpc.test/adv")
   # A year with neither event stays absent.
   none <- test_abnormal_return(returns_params, 2018L, returns_ctx(character()))
   expect_equal(nrow(none), 0L)
