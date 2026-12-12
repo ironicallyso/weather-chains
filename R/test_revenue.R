@@ -1,10 +1,6 @@
 # Link test: did winter-quarter revenue growth fall short of the company's own
 # normal? Uses SEC XBRL facts, plus hand-extracted rows for pre-XBRL years.
 
-# Several tags can report the same period; the first listed here wins, because
-# it is the current standard and older tags are legacy duplicates.
-revenue_tag_priority <- c("RevenueFromContractWithCustomerExcludingAssessedTax",
-                          "Revenues", "SalesRevenueNet", "SalesRevenueGoodsNet")
 # Day ranges (inclusive) that identify annual and nine-month-YTD periods, used
 # to derive a fiscal Q4 that companyfacts omits.
 annual_min_days <- 350
@@ -57,11 +53,11 @@ derive_q4 <- function(periods) {
 # One row per (period, filing): companyfacts repeats a period under every
 # filing that reports it, and restated values must stay available so growth
 # can pair a quarter with its prior year from the same filing. Within a
-# filing, the highest-priority tag wins.
-clean_revenue_facts <- function(facts) {
+# filing, the earliest tag in `tags` wins (see revenue_tags_default).
+clean_revenue_facts <- function(facts, tags = revenue_tags_default) {
   periods <- facts |>
     dplyr::filter(!is.na(start), !is.na(end)) |>
-    dplyr::mutate(tag_rank = match(tag, revenue_tag_priority)) |>
+    dplyr::mutate(tag_rank = match(tag, tags)) |>
     dplyr::filter(!is.na(tag_rank)) |>
     dplyr::arrange(tag_rank, dplyr::desc(filed)) |>
     dplyr::slice_head(n = 1, by = c(start, end, accn)) |>
@@ -146,13 +142,14 @@ source_label <- function(row) {
   else sprintf("%s (FY) - %s (9M)", row$source_ref, row$source_ref_9m)
 }
 
-ticker_growth <- function(ticker, years, ctx) {
+ticker_growth <- function(ticker, years, ctx, tags = revenue_tags_default) {
   cik <- cik_or_null(ticker, ctx)
   # path resolved at call time: top-level system.file breaks at install time.
   manual_path <- ctx$manual_revenue_path %||%
     system.file("extdata/manual_revenue.csv", package = "weatherchains")
   xbrl <- if (is.null(cik)) empty_periods() else
-    clean_revenue_facts(fetch_companyfacts(cik, refresh = ctx$refresh, cache_dir = ctx$cache_dir))
+    clean_revenue_facts(fetch_companyfacts(cik, refresh = ctx$refresh, cache_dir = ctx$cache_dir,
+                                           tags = tags), tags = tags)
   quarters <- combine_revenue(xbrl, read_manual_revenue(manual_path, ticker))
 
   purrr::map(years, function(y) {
@@ -167,7 +164,8 @@ ticker_growth <- function(ticker, years, ctx) {
 }
 
 test_revenue_change <- function(params, years, ctx) {
-  per_ticker <- purrr::map(params$tickers, \(t) ticker_growth(t, years, ctx)) |>
+  tags <- unlist(params$revenue_tags) %||% revenue_tags_default
+  per_ticker <- purrr::map(params$tickers, \(t) ticker_growth(t, years, ctx, tags)) |>
     dplyr::bind_rows()
   aggregate_ticker_years(per_ticker, "growth", "source_url",
                          c("ticker", "growth", "baseline", "method", "source_url", "prior_basis"),

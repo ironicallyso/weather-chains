@@ -81,7 +81,7 @@ Test types and their params:
 | `test` | params |
 |---|---|
 | `weather_anomaly` | `regions` (from `inst/extdata/regions.csv`: northeast, midwest, upper_midwest, southeast, south_central, west), `months`, `metric: tavg`, `expect`, optional `threshold` |
-| `revenue_change` | `tickers`, `expect` (positive or negative) |
+| `revenue_change` | `tickers`, `expect` (positive or negative), optional `revenue_tags` (XBRL tags in priority order; default covers ASC 606, generic, utility and legacy sales tags) |
 | `filing_mentions` | `tickers`, `terms` (regex fragments, case-insensitive), `expect: present` |
 | `abnormal_return` | `tickers`, `benchmark`, `benchmark_fallback`, `windows: {forecast: [a, b], earnings: [a, b]}`, `expect` |
 

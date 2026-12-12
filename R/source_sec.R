@@ -8,9 +8,19 @@ sec_submissions_url <- "https://data.sec.gov/submissions/"
 sec_facts_url <- "https://data.sec.gov/api/xbrl/companyfacts/"
 sec_archives_url <- "https://www.sec.gov/Archives/edgar/data/"
 sec_cik_width <- 10
-sec_revenue_tags <- c("Revenues",
-                      "RevenueFromContractWithCustomerExcludingAssessedTax",
-                      "SalesRevenueNet", "SalesRevenueGoodsNet")
+# Revenue XBRL tags, fetched and ranked from this one list (a link may
+# override it with params$revenue_tags). When several tags report the same
+# period in one filing, the earlier tag wins: the ASC 606 tag is the current
+# standard, then the generic total, then the utility tags (ATO reports
+# RegulatedAndUnregulatedOperatingRevenue for 2009-2020), then legacy
+# pre-2018 sales tags.
+revenue_tags_default <- c("RevenueFromContractWithCustomerExcludingAssessedTax",
+                          "Revenues",
+                          "RegulatedAndUnregulatedOperatingRevenue",
+                          "RegulatedOperatingRevenue",
+                          "OperatingRevenue",
+                          "SalesRevenueNet",
+                          "SalesRevenueGoodsNet")
 sec_unsafe_key_chars <- "[^A-Za-z0-9.-]"
 
 sec_user_agent <- function() {
@@ -90,11 +100,12 @@ list_filings <- function(cik, refresh = FALSE, cache_dir = wc_params()$cache_dir
 }
 
 fetch_companyfacts <- function(cik, refresh = FALSE,
-                              cache_dir = wc_params()$cache_dir) {
+                              cache_dir = wc_params()$cache_dir,
+                              tags = revenue_tags_default) {
   facts <- sec_get_json(paste0(sec_facts_url, "CIK", cik, ".json"),
                         "sec", paste0("CIK", cik, "-facts"), refresh, cache_dir)
   gaap <- facts$facts$`us-gaap`
-  rows <- purrr::map(sec_revenue_tags, function(tag) {
+  rows <- purrr::map(tags, function(tag) {
     purrr::map(gaap[[tag]]$units$USD, function(r) {
       tibble::tibble(tag = tag, start = as.Date(sec_chr(list(r$start))),
                      end = as.Date(sec_chr(list(r$end))),

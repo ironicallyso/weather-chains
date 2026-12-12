@@ -290,3 +290,45 @@ test_that("same-filing-derived needs both paired rows derived", {
   expect_equal(g$growth, 300 / 250 - 1)
   expect_equal(g$prior_basis, "same-filing")
 })
+
+test_that("utility revenue tags are fetched and ranked from one shared list (I2)", {
+  q <- function(tag, val, accn = "x")
+    tibble::tibble(tag = tag, start = as.Date("2015-01-01"), end = as.Date("2015-03-31"),
+                   val = val, form = "10-Q", filed = as.Date("2015-05-01"), accn = accn)
+  # ATO 2009-2020 reports only the regulated-and-unregulated tag.
+  ato <- q("RegulatedAndUnregulatedOperatingRevenue", 900)
+  expect_equal(clean_revenue_facts(ato)$val, 900)
+  # Within one filing the ASC 606 tag outranks the utility tags, which
+  # outrank the legacy sales tags.
+  both <- dplyr::bind_rows(q("SalesRevenueNet", 1), q("OperatingRevenue", 2),
+                           q("RegulatedOperatingRevenue", 3),
+                           q("RevenueFromContractWithCustomerExcludingAssessedTax", 4))
+  expect_equal(clean_revenue_facts(both)$val, 4)
+  expect_equal(clean_revenue_facts(both[1:3, ])$val, 3)
+  expect_equal(revenue_tags_default[1:3],
+               c("RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues",
+                 "RegulatedAndUnregulatedOperatingRevenue"))
+})
+
+test_that("params$revenue_tags overrides the default tag list for fetch and ranking (I2)", {
+  seen <- new.env()
+  facts <- dplyr::bind_rows(
+    winter_row(2005, 100, tag = "CustomTag"), winter_row(2006, 110, tag = "CustomTag"),
+    winter_row(2005, 1, tag = "Revenues", accn = "acc-2005"),
+    winter_row(2006, 9, tag = "Revenues", accn = "acc-2006"))
+  local_mocked_bindings(
+    ticker_cik = function(ticker, ...) "CIKC",
+    fetch_companyfacts = function(cik, ..., tags) {
+      seen$tags <- tags
+      facts[facts$tag %in% tags, ]
+    })
+  ctx <- revenue_ctx()
+  ctx$manual_revenue_path <- withr::local_tempfile(fileext = ".csv")
+  writeLines("ticker,period_start,period_end,revenue_usd,method,source_url", ctx$manual_revenue_path)
+  res <- test_revenue_change(list(tickers = "C", expect = "negative",
+                                  revenue_tags = list("CustomTag")), 2006L, ctx)
+  expect_equal(seen$tags, "CustomTag")
+  expect_equal(res$value, 0.10)
+  test_revenue_change(list(tickers = "C", expect = "negative"), 2006L, ctx)
+  expect_equal(seen$tags, revenue_tags_default)
+})
