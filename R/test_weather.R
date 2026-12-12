@@ -4,6 +4,9 @@ regions_default_path <- function() {
   system.file("extdata/regions.csv", package = "weatherchains")
 }
 
+# With no threshold, any departure in the expected direction is a hit.
+weather_default_threshold <- 0
+
 read_regions <- function(path) {
   readr::read_csv(path, col_types = readr::cols(.default = "c"))
 }
@@ -54,7 +57,7 @@ test_weather_anomaly <- function(params, years, ctx) {
   states <- region_states(regions, params$regions)
   months <- as.integer(params$months)
   normal <- as.integer(params$normal_period %||% wc_params()$normal_period)
-  threshold <- params$threshold %||% 0
+  threshold <- params$threshold %||% weather_default_threshold
 
   tavg <- fetch_climdiv_tavg(refresh = ctx$refresh, cache_dir = ctx$cache_dir)
   source_ref <- attr(tavg, "source_file") %||% NA_character_

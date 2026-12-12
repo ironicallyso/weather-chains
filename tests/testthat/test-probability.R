@@ -24,3 +24,11 @@ test_that("welch_effect is NA, not an error, when both groups are constant", {
   expect_true(is.na(r$estimate))
   expect_equal(c(r$n1, r$n2), c(2L, 2L))
 })
+
+test_that("welch_effect is NA, not an error, for near-constant float groups (m5)", {
+  # Not exactly equal, so the both_constant shortcut misses them, but t.test
+  # still finds them essentially constant.
+  r <- welch_effect(c(0.1, 0.1 + 1e-17, 0.1), c(0.2, 0.2, 0.2 + 5e-17))
+  expect_true(is.na(r$estimate))
+  expect_equal(c(r$n1, r$n2), c(3L, 3L))
+})

@@ -55,12 +55,18 @@ welch_effect <- function(dev_upstream, dev_other) {
   # t.test stops when both groups are constant (zero standard error). That is a
   # real outcome for small deviation groups, so it is reported as NA, not an error,
   # or one such link would abort the whole run. One constant group is still fine.
+  na_row <- tibble::tibble(estimate = NA_real_, lo95 = NA_real_, hi95 = NA_real_,
+                           n1 = n1, n2 = n2)
   both_constant <- all(x == x[1]) && all(y == y[1])
-  if (n1 < 2L || n2 < 2L || both_constant) {
-    return(tibble::tibble(estimate = NA_real_, lo95 = NA_real_, hi95 = NA_real_,
-                          n1 = n1, n2 = n2))
-  }
-  tt <- stats::t.test(x, y, var.equal = FALSE, conf.level = welch_conf_level)
+  if (n1 < 2L || n2 < 2L || both_constant) return(na_row)
+  # Exact equality misses float groups that differ only by rounding noise;
+  # t.test still calls those "essentially constant" and stops.
+  tt <- tryCatch(
+    stats::t.test(x, y, var.equal = FALSE, conf.level = welch_conf_level),
+    error = function(e) {
+      if (grepl("essentially constant", conditionMessage(e), fixed = TRUE)) NULL else stop(e)
+    })
+  if (is.null(tt)) return(na_row)
   tibble::tibble(
     estimate = unname(tt$estimate[1] - tt$estimate[2]),
     lo95 = tt$conf.int[1],

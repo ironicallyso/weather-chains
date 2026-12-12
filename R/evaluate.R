@@ -91,7 +91,6 @@ verdict_flag <- function(verdict, effect, expect) {
   if (is.na(effect$lo95) || is.na(effect$hi95)) return(FALSE)
   # Flip to the expected direction so one rule covers both signs.
   lo <- if (expected_sign(expect) > 0) effect$lo95 else -effect$hi95
-  hi <- if (expected_sign(expect) > 0) effect$hi95 else -effect$lo95
   if (verdict == "held") return(lo <= 0)
   if (verdict == "broke") return(lo > 0)
   FALSE

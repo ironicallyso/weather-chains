@@ -6,6 +6,9 @@
 default_benchmark_fallback <- "SPY"
 forecast_window_name <- "forecast"
 earnings_window_name <- "earnings"
+# Abnormal return already nets out the benchmark, so "normal" is no excess
+# return at all rather than a fitted per-company mean.
+ar_baseline <- 0
 
 # Day 0 is the first trading day on or after the event; a window [a, b] covers
 # trading days a..b relative to it. Returns the AR and the standard deviation of
@@ -115,8 +118,8 @@ summarise_year <- function(rows, expect) {
   detail_cols <- c("ticker", "ar_forecast", "ar_earnings", "significant",
                    "earnings_date", "forecast_date", "benchmark_earnings",
                    "benchmark_forecast")
-  tibble::tibble(season_year = rows$season_year[1], value = value, baseline = 0,
-                 deviation = value, hit = hit,
+  tibble::tibble(season_year = rows$season_year[1], value = value, baseline = ar_baseline,
+                 deviation = value - ar_baseline, hit = hit,
                  source_ref = paste(rows$source_ref, collapse = "; "),
                  detail = list(rows[, detail_cols]))
 }
