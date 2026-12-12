@@ -139,3 +139,29 @@ test_that("the report reads cleanly: vintage table, collapsed extras, dashes, ch
   expect_no_match(html, "<td[^>]*>NA</td>")
   expect_match(html, "–", fixed = TRUE)
 })
+
+test_that("warnings during evaluation are kept in run_meta, re-emitted, and shown (I8)", {
+  root <- withr::local_tempdir()
+  local_mocked_bindings(wc_params = function() utils::modifyList(
+    wc_params_real(), list(output_root = root)))
+  warn_link <- function(params, years, ctx) {
+    warning("prices/XRT: fetch failed, using cached copy from 2026-01-01", call. = FALSE)
+    run_registry$t1(params, years, ctx)
+  }
+  render <- Sys.which("quarto") != ""
+  expect_warning(
+    dir <- run_chain(run_fixture_chain(), render = render,
+                     ctx_overrides = list(current_season_year = 2008L,
+                                          cache_dir = withr::local_tempdir()),
+                     registry = list(t1 = warn_link, t2 = run_registry$t2),
+                     triggers = run_triggers),
+    "using cached copy")
+  res <- readRDS(file.path(dir, "results.rds"))
+  expect_equal(res$run_meta$warnings,
+               "prices/XRT: fetch failed, using cached copy from 2026-01-01")
+  if (render) {
+    html <- paste(readLines(file.path(dir, "report.html"), warn = FALSE), collapse = "\n")
+    expect_match(html, "Warnings during this run", fixed = TRUE)
+    expect_match(html, "prices/XRT: fetch failed", fixed = TRUE)
+  }
+})

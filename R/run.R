@@ -64,7 +64,13 @@ run_chain <- function(path, refresh = FALSE, render = TRUE, ...) {
                                           list(refresh = refresh))
   # Validate against the registry actually used, so injected test types pass.
   chain <- read_chain(path, known_tests = names(args$registry %||% wc_test_registry()))
-  result <- do.call(evaluate_chain, c(list(chain), args))
+  # Warnings (e.g. a source down, so a stale cached copy was used) are kept
+  # for the report and still reach the console: not muffled.
+  warnings <- character()
+  result <- withCallingHandlers(
+    do.call(evaluate_chain, c(list(chain), args)),
+    warning = function(w) warnings <<- c(warnings, conditionMessage(w)))
+  result$run_meta$warnings <- unique(warnings)
 
   dir <- new_output_dir(chain$id)
   saveRDS(result, file.path(dir, results_file_name))

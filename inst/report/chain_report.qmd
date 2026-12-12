@@ -82,6 +82,12 @@ cat("**Run time:** ", format(meta$time, "%Y-%m-%d %H:%M:%S %Z"), "  \n", sep = "
 cat("**Current season-year:** ", current_year, "  \n", sep = "")
 cat("**Years covered:** ", min(links[[1]]$table$season_year), " to ",
     max(links[[1]]$table$season_year), "\n", sep = "")
+if (length(meta$warnings) > 0L) {
+  cat("\n::: {.callout-warning}\n## Warnings during this run\n\n",
+      "Some results may rest on older data than you expect:\n\n", sep = "")
+  for (w in meta$warnings) cat("- ", md_escape(w), "\n", sep = "")
+  cat(":::\n")
+}
 ```
 
 ## Data vintage
