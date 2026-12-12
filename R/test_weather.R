@@ -56,6 +56,14 @@ test_weather_anomaly <- function(params, years, ctx) {
   regions <- read_regions(ctx$regions_path %||% regions_default_path())
   states <- region_states(regions, params$regions)
   months <- as.integer(params$months)
+  # season_year_of() and the all-months-present rule assume the months run in
+  # calendar order (wrapping Dec -> Jan); c(1, 12, 2) would silently mislabel.
+  if (length(months) == 0L || any(!months %in% 1:12) ||
+      !all(diff(months) %% 12L == 1L)) {
+    stop(sprintf(paste0("weather_anomaly: params$months must be consecutive calendar ",
+                        "months in order (e.g. 12, 1, 2), got %s"),
+                 paste(params$months, collapse = ", ")), call. = FALSE)
+  }
   normal <- as.integer(params$normal_period %||% wc_params()$normal_period)
   threshold <- params$threshold %||% weather_default_threshold
 

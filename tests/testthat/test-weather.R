@@ -156,3 +156,27 @@ test_that("shipped regions.csv uses real state codes only", {
   expect_true(all(c("northeast", "midwest", "upper_midwest", "southeast",
                     "south_central", "west") %in% r$region))
 })
+
+test_that("months must be consecutive in calendar order, wrapping at December (I11)", {
+  mock_climdiv()
+  ok <- function(m) test_weather_anomaly(weather_params(months = m), 2004L, weather_ctx())
+  expect_no_error(ok(c(12L, 1L, 2L)))
+  expect_no_error(ok(c(1L, 2L)))
+  expect_error(ok(c(1L, 12L, 2L)), "consecutive calendar months.*got 1, 12, 2")
+  expect_error(ok(c(12L, 2L)), "consecutive")
+  expect_error(ok(c(12L, 13L)), "consecutive")
+})
+
+test_that("a link test's error names the link (I11)", {
+  mock_climdiv()
+  chain <- structure(list(
+    id = "c", title = "c", years = list(from = 2004L, to = 2004L),
+    trigger = list(type = "t", params = list()),
+    links = list(list(id = "warm_winter", claim = "x", test = "weather_anomaly",
+                      params = weather_params(months = c(2L, 1L))))), class = "wc_chain")
+  trig <- function(params, years, ctx) tibble::tibble(
+    season_year = years, peak_oni = 0, is_episode = TRUE, status = "observed")
+  ctx <- weather_ctx()
+  expect_error(evaluate_chain(chain, ctx, triggers = list(t = trig)),
+               "link 'warm_winter': weather_anomaly: params\\$months")
+})

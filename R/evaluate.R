@@ -93,7 +93,12 @@ isFALSE_vec <- function(x) !is.na(x) & !x
 # with no early data yields not_evaluable years rather than silently shorter
 # tallies.
 run_link_test <- function(link, years, ctx, upstream_held, registry) {
-  res <- registry[[link$test]](link$params, years, ctx)
+  # A test's error names its params; prefix the link so a chain with several
+  # links of one test type says which one is wrong.
+  res <- tryCatch(
+    registry[[link$test]](link$params, years, ctx),
+    error = function(e) stop(sprintf("link '%s': %s", link$id, conditionMessage(e)),
+                             call. = FALSE))
   tibble::tibble(season_year = years) |>
     dplyr::left_join(
       dplyr::select(res, season_year, value, baseline, deviation, hit,
