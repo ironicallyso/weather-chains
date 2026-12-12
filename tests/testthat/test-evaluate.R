@@ -151,3 +151,15 @@ test_that("era_gap flags conditional and base years further apart than the windo
   expect_true(is.na(era_gap(none, window = 10L)$base_median_year))
   expect_false(run_fake()$links$l1$era$flagged)
 })
+
+test_that("every registered test has a method note, carried on its link (I5)", {
+  notes <- wc_method_notes()
+  expect_setequal(names(notes), names(wc_test_registry()))
+  expect_match(notes$weather_anomaly, "1991-2020")
+  expect_match(notes$revenue_change, "within 10 years")
+  expect_match(notes$filing_mentions, "10,000 words")
+  expect_match(notes$filing_mentions, "3 or more")
+  expect_match(notes$abnormal_return, "1.96")
+  # A test with no note (the fakes here) gets NA, never another test's note.
+  expect_true(is.na(run_fake()$links$l1$method_note))
+})

@@ -200,6 +200,7 @@ for (id in names(links)) {
                        "Part of the lift may be a long-run trend rather than this step.\n\n"),
                 l$era$cond_median_year, l$era$base_median_year, meta$params$baseline_window_years))
   }
+  if (!is.na(l$method_note %||% NA)) cat("*How this link is scored:* ", md_escape(l$method_note), "\n\n", sep = "")
   cat("- Conditional tally (decides the verdict): ", tally(l$conditional),
       " evaluable years where the previous step held\n", sep = "")
   cat("    - of which trigger episodes: ", tally(l$conditional_episodes), "\n", sep = "")
@@ -263,7 +264,10 @@ cat(sprintf("- **Prior:** Beta(%g, %g) for every link, i.e. no opinion before th
 cat(sprintf("- **Verdict rule:** held when hits are more than half of the evaluable years and there are at least %d of them; too few when fewer than %d; otherwise broke.\n",
             p$min_evaluable, p$min_evaluable))
 cat("- **Unit:** one row per episode (season-year); multi-ticker links average the per-ticker deviations into one row per year.\n")
-cat("- **Hit rule:** each year is compared with the subject's own baseline, the mean of non-episode years excluding the year being evaluated.\n")
+cat("- **Hit rules**, by test:\n")
+notes <- links |> keep(~ !is.na(.x$method_note %||% NA)) |>
+  map(~ list(test = .x$test, note = .x$method_note)) |> unique()
+for (n in notes) cat("    - `", n$test, "`: ", md_escape(n$note), "\n", sep = "")
 cat("- **Missing data:** never counts as a miss. In the current season it is pending; in a past season it is not evaluable and left out of n.\n")
 cat("- **Chain probability:** the product of draws from each link's posterior, not of the point estimates.\n")
 cat("- **Classical cross-check:** Welch difference in deviations, upstream-held years vs the rest; a flag appears when it contradicts the verdict.\n")

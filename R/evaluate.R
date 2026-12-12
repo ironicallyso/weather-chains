@@ -17,6 +17,45 @@ wc_test_registry <- function() {
        abnormal_return = test_abnormal_return)
 }
 
+# One plain-language statement of each test's hit rule, built from the same
+# constants the tests use so the report cannot drift from the code. Keyed by
+# test name; a test without a note shows none rather than a wrong one.
+wc_method_notes <- function() {
+  p <- wc_params()
+  window_rule <- sprintf(paste0("its own mean in non-episode years within %d years of the ",
+                                "evaluated year (that year excluded; at least %d such years, ",
+                                "else not evaluable)"),
+                         p$baseline_window_years, p$min_baseline_years)
+  list(
+    weather_anomaly = sprintf(paste0(
+      "Seasonal mean temperature over the states of the listed regions (every month ",
+      "observed, or the season is not scored), against the fixed %d-%d regional normal ",
+      "for the same months. Hit: the departure is beyond the threshold (default %g deg F) ",
+      "in the expected direction."),
+      p$normal_period[1], p$normal_period[2], weather_default_threshold),
+    revenue_change = sprintf(paste0(
+      "Winter-quarter year-over-year revenue growth per company. The winter quarter is the ",
+      "~3-month fiscal quarter covering at least %d days of Dec-Feb; a fiscal Q4 the filer ",
+      "never reports is derived as annual minus nine-month revenue; the quarter and its ",
+      "prior-year quarter come from the same filing where one reports both. Each company's ",
+      "growth is compared with %s; deviations are averaged over companies per year. ",
+      "Hit: the mean deviation is in the expected direction."),
+      winter_min_overlap_days, window_rule),
+    filing_mentions = sprintf(paste0(
+      "Term matches per %s words in the winter-quarter 10-Q/10-K plus the earnings press ",
+      "release, leaving out boilerplate (a matched sentence that recurs in %d or more ",
+      "season-years of the company's filings). Each company's rate is compared with %s; ",
+      "deviations are averaged over companies per year. Hit: the mean rate is above baseline."),
+      format(words_per_rate, big.mark = ","), boilerplate_min_years, window_rule),
+    abnormal_return = sprintf(paste0(
+      "Earnings-window abnormal log return (stock minus benchmark), averaged over companies; ",
+      "the baseline is %g (no excess return). Hit: the mean has the expected sign and ",
+      "|mean| > %g x its standard deviation, estimated from the %d trading days before the ",
+      "window. The forecast-window return is shown for context and does not decide the hit."),
+      ar_baseline, p$ar_z, p$ar_estimation_days)
+  )
+}
+
 wc_trigger_registry <- function() {
   list(enso_episode = trigger_enso_episode)
 }
@@ -128,6 +167,7 @@ evaluate_link <- function(link, years, ctx, upstream_held, registry, is_episode)
   verdict <- link_verdict_or_pending(table, cond)
   list(
     id = link$id, claim = link$claim, test = link$test, params = link$params,
+    method_note = wc_method_notes()[[link$test]] %||% NA_character_,
     table = table,
     conditional = beta_posterior(cond$hits, cond$n),
     base_rate = beta_posterior(base$hits, base$n),
