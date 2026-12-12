@@ -126,9 +126,13 @@ cat("\nEvery source a link used is listed under that link.\n")
 
 ```{r}
 #| results: asis
-n_episodes <- sum(res$episodes$is_episode, na.rm = TRUE)
-trigger_label <- sprintf("%s<br/>%d episode%s", mermaid_escape(chain$trigger$type),
-                         n_episodes, if (n_episodes == 1L) "" else "s")
+# A provisional episode may still change, so it is counted apart.
+is_ep <- res$episodes$is_episode %in% TRUE
+n_episodes <- sum(is_ep & res$episodes$status == "observed")
+n_provisional <- sum(is_ep & res$episodes$status == "provisional")
+trigger_label <- sprintf("%s<br/>%d episode%s%s", mermaid_escape(chain$trigger$type),
+                         n_episodes, if (n_episodes == 1L) "" else "s",
+                         if (n_provisional > 0L) sprintf(" + %d provisional", n_provisional) else "")
 link_nodes <- imap_chr(links, function(l, id) {
   n <- l$conditional
   sprintf("  n%d[\"%s<br/>cond %d/%d\"]:::%s", match(id, names(links)),
@@ -161,6 +165,16 @@ cat(sprintf(paste0("Chain probability, P(final outcome | trigger) as the product
             pct(cp$mean), interval(cp$lo80, cp$hi80), interval(cp$lo95, cp$hi95),
             e2e_phrase(obs), if (obs$n > 0) pct(obs$hits / obs$n) else "n/a"))
 cat("*A big gap between the two means the effect isn't flowing only through this chain.*\n")
+thin <- keep(links, ~ .x$conditional$n < meta$params$min_evaluable)
+if (length(thin) > 0L) {
+  cat(sprintf(paste0("\n**Caution:** %s %s fewer than %d evaluable years, so %s Beta(%g, %g) ",
+                     "prior dominates %s posterior and pulls the chain probability toward ",
+                     "chance. Read the product as weakly informed.\n"),
+              paste(md_escape(names(thin)), collapse = ", "),
+              if (length(thin) == 1L) "has" else "have", meta$params$min_evaluable,
+              "the", meta$params$prior[1], meta$params$prior[2],
+              if (length(thin) == 1L) "its" else "their"))
+}
 ```
 
 ## Trigger

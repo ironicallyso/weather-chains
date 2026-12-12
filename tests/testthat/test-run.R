@@ -185,3 +185,26 @@ test_that("each link states how it is scored (I5)", {
   expect_match(html, "fixed 1991-2020 regional normal", fixed = TRUE)
   expect_no_match(html, "mean of non-episode years excluding the year being evaluated", fixed = TRUE)
 })
+
+test_that("the diagram counts the provisional episode apart (m3)", {
+  skip_if(Sys.which("quarto") == "")
+  # Fixture: 4 observed episodes (2001-2003, 2007) and provisional 2008.
+  expect_match(rendered_html(), "4 episodes + 1 provisional", fixed = TRUE)
+})
+
+test_that("the chain probability is annotated when a link has too few years (m4)", {
+  skip_if(Sys.which("quarto") == "")
+  html <- rendered_html()
+  # Both fixture links have n >= 3, so no caution here.
+  expect_no_match(html, "prior dominates", fixed = TRUE)
+  root <- withr::local_tempdir()
+  local_mocked_bindings(wc_params = function() utils::modifyList(
+    wc_params_real(), list(output_root = root, min_evaluable = 10L)))
+  dir <- run_chain(run_fixture_chain(), render = TRUE,
+                   ctx_overrides = list(current_season_year = 2008L,
+                                        cache_dir = withr::local_tempdir()),
+                   registry = run_registry, triggers = run_triggers)
+  thin <- paste(readLines(file.path(dir, "report.html"), warn = FALSE), collapse = "\n")
+  expect_match(thin, "l1, l2 have fewer than 10 evaluable years", fixed = TRUE)
+  expect_match(thin, "prior dominates", fixed = TRUE)
+})
