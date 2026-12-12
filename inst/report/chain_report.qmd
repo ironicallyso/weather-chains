@@ -400,10 +400,12 @@ cat("- Parameters used:\n")
 for (nm in names(meta$params)) {
   cat("    - ", md_escape(nm), ": ", md_escape(paste(unlist(meta$params[[nm]]), collapse = ", ")), "\n", sep = "")
 }
-if (is.null(meta$package_versions)) {
-  cat("- Package versions: not recorded (no renv.lock found from the working directory)\n")
+if (length(meta$package_versions) == 0L) {
+  cat("- Package versions: not recorded\n")
 } else {
-  cat("- Package versions (renv.lock):\n")
-  iwalk(meta$package_versions, function(v, nm) cat("    - ", md_escape(nm), " ", v, "\n", sep = ""))
+  cat("\n<details><summary>Package versions (", length(meta$package_versions),
+      " loaded for this run)</summary>\n\n", sep = "")
+  iwalk(meta$package_versions, function(v, nm) cat("- ", md_escape(nm), " ", v, "\n", sep = ""))
+  cat("\n</details>\n")
 }
 ```

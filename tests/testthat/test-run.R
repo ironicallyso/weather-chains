@@ -208,3 +208,8 @@ test_that("the chain probability is annotated when a link has too few years (m4)
   expect_match(thin, "l1, l2 have fewer than 10 evaluable years", fixed = TRUE)
   expect_match(thin, "prior dominates", fixed = TRUE)
 })
+
+test_that("the report lists the loaded package versions (I13)", {
+  skip_if(Sys.which("quarto") == "")
+  expect_match(rendered_html(), "loaded for this run", fixed = TRUE)
+})

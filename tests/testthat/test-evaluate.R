@@ -180,3 +180,11 @@ test_that("run_meta lists the cache files this run read (I7)", {
   expect_match(v$file, "^table__")
   expect_true(is.na(v$release))
 })
+
+test_that("run_meta records loaded package versions from the session (I13)", {
+  # Run from a folder with no renv.lock: versions must still be recorded.
+  withr::local_dir(withr::local_tempdir())
+  v <- run_fake()$run_meta$package_versions
+  expect_true(all(c("dplyr", "tibble") %in% names(v)))
+  expect_equal(v[["dplyr"]], as.character(utils::packageVersion("dplyr")))
+})

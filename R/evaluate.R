@@ -6,7 +6,6 @@
 season_rollover_month <- 7L
 # Width of the lift interval; 80% matches the first credible level reported.
 lift_level <- 0.80
-lockfile_path <- "renv.lock"
 
 # Later tasks register an entry by editing the list literal; the empty named
 # list keeps names() well-defined for read_chain() until then.
@@ -214,13 +213,15 @@ data_vintage <- function() {
   files[, c("source", "file", "fetch_date", "release")]
 }
 
+# Versions of the packages actually loaded for this run, read from the
+# session rather than renv.lock, so the record holds wherever R was started.
+loaded_package_versions <- function() {
+  pkgs <- sort(loadedNamespaces())
+  rlang::set_names(vapply(pkgs, function(p) as.character(utils::packageVersion(p)),
+                          character(1)), pkgs)
+}
+
 run_metadata <- function(chain, current_season_year) {
-  lock <- if (file.exists(lockfile_path) && requireNamespace("renv", quietly = TRUE)) {
-    packages <- renv::lockfile_read(lockfile_path)$Packages
-    vapply(packages, function(p) p$Version, character(1))
-  } else {
-    NULL
-  }
   list(
     time = Sys.time(),
     data_vintage = data_vintage(),
@@ -229,7 +230,7 @@ run_metadata <- function(chain, current_season_year) {
     params = wc_params(),
     chain_file = attr(chain, "path") %||% NA_character_,
     r_version = R.version.string,
-    package_versions = lock
+    package_versions = loaded_package_versions()
   )
 }
 
