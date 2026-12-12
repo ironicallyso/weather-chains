@@ -48,8 +48,31 @@ test_that("conditional uses upstream-held years and excludes pending/not_evaluab
 
 test_that("end_to_end counts observed episodes where every link up to here hit", {
   l2 <- run_fake()$links$l2
-  expect_equal(c(l2$end_to_end$hits, l2$end_to_end$n), c(2, 4))
+  # Observed episodes 2001, 2002, 2003, 2007. 2003 is not_evaluable for l2,
+  # but l1 already missed it, so it is a resolved miss and stays in n.
+  expect_equal(c(l2$end_to_end$hits, l2$end_to_end$n, l2$end_to_end$n_episodes),
+               c(2, 4, 4))
   expect_equal(run_fake()$chain_prob$observed_end_to_end[[1]], l2$end_to_end)
+})
+
+test_that("an episode unscored before any miss is unresolved, not a failure (I4)", {
+  l3 <- run_fake(c("t1", "t2", "t3"))$links$l3
+  # 2001: l1, l2 hit, l3 has no data -> unresolved. 2002: l2 miss. 2003: l1
+  # miss. 2007: all hit. So 1 hit of 3 resolved, 4 episodes.
+  expect_equal(c(l3$end_to_end$hits, l3$end_to_end$n, l3$end_to_end$n_episodes),
+               c(1, 3, 4))
+  expect_equal(advance_e2e_state(c("open", "open", "open", "miss", "unresolved"),
+                                 c("hit", "miss", "not_evaluable", "hit", "hit")),
+               c("open", "miss", "unresolved", "miss", "unresolved"))
+})
+
+test_that("conditional_episodes is the conditional tally restricted to episodes (I4)", {
+  res <- run_fake()
+  # l1 upstream = episodes: same as the conditional tally.
+  expect_equal(res$links$l1$conditional_episodes, list(hits = 3L, n = 4L))
+  # l2 upstream = l1 hits 2001, 2002, 2005, 2007; episodes among them 2001,
+  # 2002, 2007 with l2 hit, miss, hit.
+  expect_equal(res$links$l2$conditional_episodes, list(hits = 2L, n = 3L))
 })
 
 test_that("years with no rows from a test are not_evaluable and not counted", {

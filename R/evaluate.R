@@ -120,7 +120,7 @@ link_verdict_or_pending <- function(table, cond) {
   link_verdict(cond$hits, cond$n)
 }
 
-evaluate_link <- function(link, years, ctx, upstream_held, registry) {
+evaluate_link <- function(link, years, ctx, upstream_held, registry, is_episode) {
   table <- run_link_test(link, years, ctx, upstream_held, registry)
   cond <- count_tally(table, table$upstream_held)
   base <- count_tally(table, !table$upstream_held)
@@ -132,12 +132,30 @@ evaluate_link <- function(link, years, ctx, upstream_held, registry) {
     table = table,
     conditional = beta_posterior(cond$hits, cond$n),
     base_rate = beta_posterior(base$hits, base$n),
+    # The conditional years that were trigger episodes, so a reader can see
+    # how much of the tally comes from the episodes themselves.
+    conditional_episodes = count_tally(table, table$upstream_held & is_episode),
     lift = lift_summary(cond, base),
     end_to_end = NULL,
     verdict = verdict,
     effect = effect,
     flag = verdict_flag(verdict, effect, link$params$expect),
     era = era_gap(table)
+  )
+}
+
+e2e_open <- "open"
+e2e_miss <- "miss"
+e2e_unresolved <- "unresolved"
+
+# Only an open episode moves: a hit keeps it open, a miss resolves it, and
+# pending / not_evaluable leaves it unresolved for this and every later link.
+advance_e2e_state <- function(state, status) {
+  dplyr::case_when(
+    state != e2e_open ~ state,
+    status == "hit" ~ e2e_open,
+    status == "miss" ~ e2e_miss,
+    TRUE ~ e2e_unresolved
   )
 }
 
@@ -181,12 +199,18 @@ evaluate_chain <- function(chain, ctx_overrides = list(),
 
   links <- list()
   upstream_held <- is_episode
-  all_hit <- is_episode
+  # Per episode, the story so far: "open" while every link has hit, "miss"
+  # once a link missed, "unresolved" once a link could not be scored before
+  # any miss. An unresolved episode is not a failure of the chain, so it is
+  # left out of the end-to-end denominator (reported separately).
+  e2e_state <- rep(e2e_open, length(years))
   for (link in chain$links) {
-    res <- evaluate_link(link, years, ctx, upstream_held, registry)
-    all_hit <- all_hit & res$table$status == "hit"
-    res$end_to_end <- tibble::tibble(hits = sum(all_hit & observed_episode),
-                                     n = sum(observed_episode))
+    res <- evaluate_link(link, years, ctx, upstream_held, registry, is_episode)
+    e2e_state <- advance_e2e_state(e2e_state, res$table$status)
+    res$end_to_end <- tibble::tibble(
+      hits = sum(e2e_state == e2e_open & observed_episode),
+      n = sum(e2e_state %in% c(e2e_open, e2e_miss) & observed_episode),
+      n_episodes = sum(observed_episode))
     # A link that did not hit (including NA) hands nothing downstream.
     upstream_held <- res$table$status == "hit"
     res$table <- dplyr::mutate(res$table, is_episode = is_episode, .after = season_year)

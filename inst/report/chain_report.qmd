@@ -38,6 +38,13 @@ verdict_words <- c(held = "held", broke = "broke", too_few = "too few years to j
 pct <- function(x) sprintf("%.0f%%", 100 * x)
 interval <- function(lo, hi) sprintf("%s to %s", pct(lo), pct(hi))
 tally <- function(x) sprintf("%d/%d", x$hits, x$n)
+# End-to-end counts only resolved episodes: an episode some link could not
+# score (before any miss) is neither a success nor a failure of the chain.
+e2e_phrase <- function(e) {
+  unresolved <- e$n_episodes - e$n
+  sprintf("%d of %d resolved episode%s (%d of %d not evaluable for some link)",
+          e$hits, e$n, if (e$n == 1L) "" else "s", unresolved, e$n_episodes)
+}
 
 # Markdown-special characters in free text (filing sentences, claims) would
 # otherwise be interpreted; escape them so the text shows as written.
@@ -124,9 +131,9 @@ cp <- res$chain_prob
 obs <- cp$observed_end_to_end[[1]]
 cat(sprintf(paste0("Chain probability, P(final outcome | trigger) as the product of the link probabilities: ",
                    "**%s** (80%% interval %s; 95%% interval %s).\n\n",
-                   "Observed end to end: **%d of %d** trigger episodes (%s).\n\n"),
+                   "Observed end to end: **%s** (%s).\n\n"),
             pct(cp$mean), interval(cp$lo80, cp$hi80), interval(cp$lo95, cp$hi95),
-            obs$hits, obs$n, if (obs$n > 0) pct(obs$hits / obs$n) else "n/a"))
+            e2e_phrase(obs), if (obs$n > 0) pct(obs$hits / obs$n) else "n/a"))
 cat("*A big gap between the two means the effect isn't flowing only through this chain.*\n")
 ```
 
@@ -195,8 +202,9 @@ for (id in names(links)) {
   }
   cat("- Conditional tally (decides the verdict): ", tally(l$conditional),
       " evaluable years where the previous step held\n", sep = "")
-  cat("- End-to-end tally: ", tally(l$end_to_end),
-      " trigger episodes where this and every earlier link hit\n", sep = "")
+  cat("    - of which trigger episodes: ", tally(l$conditional_episodes), "\n", sep = "")
+  cat("- End-to-end tally: this and every earlier link hit in ", e2e_phrase(l$end_to_end),
+      "\n", sep = "")
   cat(sprintf("- P(step | upstream): %s (80%% interval %s; 95%% interval %s)\n",
               pct(l$conditional$mean), interval(l$conditional$lo80, l$conditional$hi80),
               interval(l$conditional$lo95, l$conditional$hi95)))
