@@ -1,3 +1,7 @@
+# Baseline arithmetic in these fixtures uses one or two normal years; the
+# minimum-years rule (I3) is tested on its own in test-aggregate.R.
+local_wc_params(min_baseline_years = 1L)
+
 # Synthetic world (winter quarters Dec 1 - end Feb; revenue in USD):
 #   A: 2002=100 2003=110 2004=110 2005=121 2006=108.9   (2002-2003 manual only)
 #   B: 2004=200 2005=220 2006=187                       (no data before 2004)

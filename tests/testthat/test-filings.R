@@ -1,3 +1,7 @@
+# Baseline arithmetic in these fixtures uses one or two normal years; the
+# minimum-years rule (I3) is tested on its own in test-aggregate.R.
+local_wc_params(min_baseline_years = 1L)
+
 # Synthetic world: ticker T, CIK 123. Each season_year Y has a 10-Q for the
 # quarter ending Y-02-28 and an earnings 8-K filed 10 days later whose EX-99.1
 # sits beside the primary doc. Text is built so matches and words are exact.

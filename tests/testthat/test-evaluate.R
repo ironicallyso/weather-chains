@@ -111,3 +111,20 @@ test_that("read_chain validates against the registry by default", {
   expect_equal(chain$links[[1]]$test, "fake_test")
   expect_equal(attr(chain, "path"), path)
 })
+
+test_that("era_gap flags conditional and base years further apart than the window (I3)", {
+  tb <- function(yrs, up, status) tibble::tibble(season_year = yrs, upstream_held = up,
+                                                 status = status)
+  # Conditional years 2015-2017 vs base 1995-1997: medians 2016 vs 1996.
+  far <- tb(c(1995:1997, 2015:2017), rep(c(FALSE, TRUE), each = 3), "hit")
+  e <- era_gap(far, window = 10L)
+  expect_equal(c(e$cond_median_year, e$base_median_year), c(2016, 1996))
+  expect_true(e$flagged)
+  near <- tb(c(2010:2012, 2015:2017), rep(c(FALSE, TRUE), each = 3), "miss")
+  expect_false(era_gap(near, window = 10L)$flagged)
+  # Unscored years do not count, and an empty side cannot be flagged.
+  none <- tb(c(1995, 2016), c(FALSE, TRUE), c("not_evaluable", "hit"))
+  expect_false(era_gap(none, window = 10L)$flagged)
+  expect_true(is.na(era_gap(none, window = 10L)$base_median_year))
+  expect_false(run_fake()$links$l1$era$flagged)
+})

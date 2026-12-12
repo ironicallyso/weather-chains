@@ -187,6 +187,12 @@ for (id in names(links)) {
   l <- links[[id]]
   cat("\n### ", md_escape(l$claim), "\n\n", sep = "")
   cat(verdict_line(l), "\n\n", sep = "")
+  if (isTRUE(l$era$flagged)) {
+    cat(sprintf(paste0("**Era flag:** the years where the previous step held centre on %.0f, ",
+                       "the comparison years on %.0f, more than %d years apart. ",
+                       "Part of the lift may be a long-run trend rather than this step.\n\n"),
+                l$era$cond_median_year, l$era$base_median_year, meta$params$baseline_window_years))
+  }
   cat("- Conditional tally (decides the verdict): ", tally(l$conditional),
       " evaluable years where the previous step held\n", sep = "")
   cat("- End-to-end tally: ", tally(l$end_to_end),

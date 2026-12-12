@@ -16,4 +16,4 @@ links:
   - id: mgmt_cites_weather
     claim: Management cites weather in the winter-quarter filing
     test: filing_mentions
-    params: { tickers: [ATO, NJR, SWX], terms: ["warmer than normal", "weather", "heating degree days"], expect: present }
+    params: { tickers: [ATO, NJR, SWX], terms: ["warmer than normal", "warmer-than-normal", "weather-related", "heating degree days", "mild weather"], expect: present }

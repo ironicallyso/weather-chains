@@ -1,12 +1,17 @@
 # Shared by multi-ticker link tests: per-ticker leave-one-out baselines and the
 # per-year roll-up, so every such link uses one definition of "normal".
 
-# Mean value of the ticker's non-episode years, leaving out the evaluated year
-# so a year never sets its own normal. NA episode flags are not usable.
-leave_one_out_baseline <- function(growth, years, normal_years) {
+# Mean value of the ticker's non-episode years near the evaluated year,
+# leaving that year out so it never sets its own normal. NA episode flags are
+# not usable. Too few usable years gives NA (not evaluable), not a thin mean.
+leave_one_out_baseline <- function(growth, years, normal_years,
+                                   window = wc_params()$baseline_window_years,
+                                   min_years = wc_params()$min_baseline_years) {
+  g_years <- as.integer(names(growth))
   vapply(years, function(y) {
-    g <- growth[names(growth) %in% setdiff(normal_years, y)]
-    if (all(is.na(g))) NA_real_ else mean(g, na.rm = TRUE)
+    use <- g_years %in% setdiff(normal_years, y) & abs(g_years - y) <= window &
+      !is.na(growth)
+    if (sum(use) < min_years) NA_real_ else mean(growth[use])
   }, numeric(1))
 }
 

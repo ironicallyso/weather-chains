@@ -26,6 +26,13 @@ wc_params <- function() {
     default_first_year = 1951L,
     earnings_8k_max_days = 75L,
     ar_estimation_days = 250L,
-    ar_z = 1.96
+    ar_z = 1.96,
+    # Company baselines use only non-episode years within this many years of
+    # the evaluated one: over a ~30-year span, secular trends (growth, filing
+    # length, disclosure habits) otherwise masquerade as episode effects.
+    baseline_window_years = 10L,
+    # Fewer normal years than this inside the window is no baseline at all, so
+    # the year is not evaluable rather than judged against one or two points.
+    min_baseline_years = 3L
   )
 }

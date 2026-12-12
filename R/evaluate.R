@@ -97,6 +97,21 @@ verdict_flag <- function(verdict, effect, expect) {
   FALSE
 }
 
+# Median year of the scored conditional and base-rate years. When they sit
+# further apart than the baseline window, the lift may be an era effect (a
+# secular trend) rather than the upstream step, so the report flags it.
+era_gap <- function(table, window = wc_params()$baseline_window_years) {
+  scored <- table$status %in% c("hit", "miss")
+  med <- function(rows) {
+    y <- table$season_year[rows & scored]
+    if (length(y) == 0L) NA_real_ else stats::median(y)
+  }
+  cond <- med(table$upstream_held)
+  base <- med(!table$upstream_held)
+  tibble::tibble(cond_median_year = cond, base_median_year = base,
+                 flagged = !is.na(cond) && !is.na(base) && abs(cond - base) > window)
+}
+
 link_verdict_or_pending <- function(table, cond) {
   upstream_status <- table$status[table$upstream_held]
   if (length(upstream_status) > 0L && all(upstream_status == "pending")) {
@@ -121,7 +136,8 @@ evaluate_link <- function(link, years, ctx, upstream_held, registry) {
     end_to_end = NULL,
     verdict = verdict,
     effect = effect,
-    flag = verdict_flag(verdict, effect, link$params$expect)
+    flag = verdict_flag(verdict, effect, link$params$expect),
+    era = era_gap(table)
   )
 }
 
