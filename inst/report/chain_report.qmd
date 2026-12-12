@@ -200,7 +200,7 @@ if (!is.null(threshold)) {
                        target_oni >= threshold - near_miss_margin, target_oni < threshold)
   cat("\n**Near misses** (target-season ONI within ", near_miss_margin, " of ", threshold,
       "): ", if (nrow(near) == 0L) "none" else
-        paste(sprintf("%d (%.1f)", near$season_year, near$target_oni), collapse = ", "),
+        paste(sprintf("%d (%.2f)", near$season_year, near$target_oni), collapse = ", "),
       "\n\n", sep = "")
 }
 oni_src <- src_entries(ep$source_ref)

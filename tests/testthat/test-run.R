@@ -124,8 +124,9 @@ test_that("the report has a Trigger section with episodes, near misses and the O
   html <- rendered_html()
   expect_match(html, "id=\"trigger\"")
   expect_match(html, "Near misses", fixed = TRUE)
-  expect_match(html, "2004 (1.4)", fixed = TRUE)
-  expect_no_match(html, "2005 (1.2)", fixed = TRUE)
+  # Two decimals, as published: 1.49 must not read as "1.5".
+  expect_match(html, "2004 (1.42)", fixed = TRUE)
+  expect_no_match(html, "2005 (1.20)", fixed = TRUE)
   expect_match(html, "oni/table__2026-01-01.txt", fixed = TRUE)
 })
 
