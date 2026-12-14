@@ -1,0 +1,4 @@
+# Hand-written: roxygen2 is not installed. Exporting every non-dot name keeps
+# the package surface simple; imported functions are called as pkg::fn instead
+# of via importFrom lines.
+exportPattern("^[^.]")

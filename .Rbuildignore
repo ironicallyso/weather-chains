@@ -1,0 +1,10 @@
+^.*\.Rproj$
+^\.Rproj\.user$
+^renv$
+^renv\.lock$
+^\.superpowers$
+^docs$
+^outputs$
+^data$
+^README\.md$
+^\.Renviron$

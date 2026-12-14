@@ -1,0 +1,14 @@
+id: bad-chain
+trigger:
+  type: oni_event
+links:
+  - id: cold_winter
+    claim: Cold winter
+    test: weather_anomaly
+    params:
+      expect: negative
+  - id: revenue_miss
+    claim: Revenue misses
+    test: nope
+    params:
+      expect: negative

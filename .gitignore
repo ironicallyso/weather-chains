@@ -1,0 +1,8 @@
+.Renviron
+.Rhistory
+.Rproj.user/
+data/raw/*
+!data/raw/.gitkeep
+outputs/*
+!outputs/.gitkeep
+renv/library/

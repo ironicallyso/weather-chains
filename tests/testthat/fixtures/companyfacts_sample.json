@@ -1,0 +1,7 @@
+{"cik":1050797,"entityName":"COLUMBIA SPORTSWEAR CO","facts":{"us-gaap":{
+"Revenues":{"units":{"USD":[
+{"start":"2022-10-01","end":"2022-12-31","val":900000000,"accn":"0001050797-23-000010","fy":2022,"fp":"Q4","form":"10-K","filed":"2023-02-09"}]}},
+"SalesRevenueNet":{"units":{"USD":[
+{"start":"2009-01-01","end":"2009-03-31","val":300000000,"accn":"0001050797-09-000020","fy":2009,"fp":"Q1","form":"10-Q","filed":"2009-05-01"},
+{"end":"2009-03-31","val":1,"accn":"x","fy":2009,"fp":"Q1","form":"10-Q","filed":"2009-05-01"}]}},
+"NetIncomeLoss":{"units":{"USD":[{"start":"2009-01-01","end":"2009-03-31","val":5,"accn":"x","form":"10-Q","filed":"2009-05-01"}]}}}}}
